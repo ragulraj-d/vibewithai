@@ -7,6 +7,23 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.1.2] — 2026-07-30
+
+### Fixed
+
+- **Every documentation link on the PyPI project page returned 404.** The README
+  used repository-relative links, which GitHub resolves and PyPI does not:
+  `docs/guide/installation.md` became
+  `https://pypi.org/project/vibewithai/docs/guide/installation.md`. All 22 are
+  now absolute GitHub URLs, which resolve wherever the README is rendered.
+
+  Two checks keep it that way: no link in the README may be relative, and every
+  repository link must point at a path that exists — with `/blob/` for files and
+  `/tree/` for directories. An absolute link to a moved file is worse than a
+  relative one, because it looks right and fails silently for the reader rather
+  than loudly for the author.
+
+
 ## [1.1.1] — 2026-07-30
 
 ### Fixed

@@ -368,3 +368,59 @@ class TestReadmeIsTrue:
         )
         span = f"{claimed[0]}–{claimed[-1]}"
         assert span in self._readme(), f"the README does not say it supports {span}"
+
+
+class TestReadmeLinksWorkOnPyPI:
+    """The README is rendered on PyPI, where relative links do not resolve.
+
+    A relative `docs/guide/installation.md` becomes
+    `https://pypi.org/project/vibewithai/docs/guide/installation.md` and 404s.
+    Twenty-two links shipped that way before anyone clicked one.
+    """
+
+    REPO = "https://github.com/ragulraj-d/vibewithai"
+
+    def _links(self) -> list[tuple[str, str]]:
+        import re
+
+        from tests.conftest import REPO_ROOT
+
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        return [(m.group(1), m.group(2)) for m in re.finditer(r"\[([^\]]+)\]\(([^)]+)\)", readme)]
+
+    def test_the_scan_finds_the_links(self):
+        assert len(self._links()) > 20
+
+    def test_no_link_is_relative(self):
+        relative = [
+            f"[{label}]({target})"
+            for label, target in self._links()
+            if not target.startswith(("http://", "https://", "mailto:", "#"))
+        ]
+        assert not relative, (
+            "these 404 on the PyPI project page; use the full "
+            f"{self.REPO}/blob/main/... URL:\n  " + "\n  ".join(relative)
+        )
+
+    def test_every_repository_link_points_at_something_real(self):
+        # An absolute link to a moved file is worse than a relative one: it
+        # looks right and fails silently for the reader instead of the author.
+        import re
+
+        from tests.conftest import REPO_ROOT
+
+        pattern = re.compile(rf"{re.escape(self.REPO)}/(blob|tree)/main/([^)#]+)")
+        broken = []
+        for label, target in self._links():
+            match = pattern.fullmatch(target.split("#")[0])
+            if not match:
+                continue
+            kind, path = match.group(1), match.group(2).rstrip("/")
+            resolved = REPO_ROOT / path
+            if not resolved.exists():
+                broken.append(f"[{label}] -> {path} does not exist")
+            elif resolved.is_dir() and kind == "blob":
+                broken.append(f"[{label}] -> {path} is a directory, needs /tree/")
+            elif resolved.is_file() and kind == "tree":
+                broken.append(f"[{label}] -> {path} is a file, needs /blob/")
+        assert not broken, broken

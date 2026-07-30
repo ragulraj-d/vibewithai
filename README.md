@@ -316,7 +316,7 @@ ttl     = 86400
 
 **Credentials are never read from project files** — only from environment
 variables and the user-level credential store — so a key cannot be committed by
-accident. Full reference: [docs/configuration.md](docs/guide/configuration.md).
+accident. Full reference: [the configuration guide](https://github.com/ragulraj-d/vibewithai/blob/main/docs/guide/configuration.md).
 
 ---
 
@@ -333,7 +333,7 @@ accident. Full reference: [docs/configuration.md](docs/guide/configuration.md).
 - **AI output is never executed.** Not `eval`-ed, not `exec`-ed, not imported.
 - **Owner-only credential storage** — `0600` file inside a `0700` directory, with
   a warning if permissions loosen.
-- Full threat model: [SECURITY.md](SECURITY.md).
+- Full threat model: [SECURITY.md](https://github.com/ragulraj-d/vibewithai/blob/main/SECURITY.md).
 
 ### Data governance
 
@@ -356,10 +356,10 @@ Or run entirely on local models via Ollama.
     VIBEWITHAI_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 ```
 
-Ready-made configurations for [GitHub Actions](.github/workflows/ci.yml),
-[GitLab CI](docs/guide/ci/gitlab-ci.yml), [Jenkins](docs/guide/ci/Jenkinsfile) and
-[Azure DevOps](docs/guide/ci/azure-pipelines.yml), plus a fuller
-[GitHub Actions walkthrough](docs/guide/ci/github-actions.yml) covering Code Scanning,
+Ready-made configurations for [GitHub Actions](https://github.com/ragulraj-d/vibewithai/blob/main/.github/workflows/ci.yml),
+[GitLab CI](https://github.com/ragulraj-d/vibewithai/blob/main/docs/guide/ci/gitlab-ci.yml), [Jenkins](https://github.com/ragulraj-d/vibewithai/blob/main/docs/guide/ci/Jenkinsfile) and
+[Azure DevOps](https://github.com/ragulraj-d/vibewithai/blob/main/docs/guide/ci/azure-pipelines.yml), plus a fuller
+[GitHub Actions walkthrough](https://github.com/ragulraj-d/vibewithai/blob/main/docs/guide/ci/github-actions.yml) covering Code Scanning,
 test reports and per-pull-request AI review.
 
 ### Performance
@@ -395,16 +395,16 @@ stays free of side effects.
 
 | Guide | |
 |---|---|
-| [Installation](docs/guide/installation.md) | Platforms, verification, upgrading |
-| [Quick start](docs/guide/quickstart.md) | First run, walkthrough |
-| [Configuration](docs/guide/configuration.md) | Every setting and environment variable |
-| [API reference](docs/reference/api-reference.md) | Complete public surface |
-| [Architecture](docs/architecture/overview.md) | Layering, pipeline, module map |
-| [Decision records](docs/architecture/adr/) | Why it works this way, and what was rejected |
-| [Developer guide](docs/contributing/developer-guide.md) | Adding providers and analyzers |
-| [Best practices](docs/guide/best-practices.md) | Getting good results |
-| [Troubleshooting](docs/guide/troubleshooting.md) | Common failures and fixes |
-| [FAQ](docs/guide/faq.md) | |
+| [Installation](https://github.com/ragulraj-d/vibewithai/blob/main/docs/guide/installation.md) | Platforms, verification, upgrading |
+| [Quick start](https://github.com/ragulraj-d/vibewithai/blob/main/docs/guide/quickstart.md) | First run, walkthrough |
+| [Configuration](https://github.com/ragulraj-d/vibewithai/blob/main/docs/guide/configuration.md) | Every setting and environment variable |
+| [API reference](https://github.com/ragulraj-d/vibewithai/blob/main/docs/reference/api-reference.md) | Complete public surface |
+| [Architecture](https://github.com/ragulraj-d/vibewithai/blob/main/docs/architecture/overview.md) | Layering, pipeline, module map |
+| [Decision records](https://github.com/ragulraj-d/vibewithai/tree/main/docs/architecture/adr/) | Why it works this way, and what was rejected |
+| [Developer guide](https://github.com/ragulraj-d/vibewithai/blob/main/docs/contributing/developer-guide.md) | Adding providers and analyzers |
+| [Best practices](https://github.com/ragulraj-d/vibewithai/blob/main/docs/guide/best-practices.md) | Getting good results |
+| [Troubleshooting](https://github.com/ragulraj-d/vibewithai/blob/main/docs/guide/troubleshooting.md) | Common failures and fixes |
+| [FAQ](https://github.com/ragulraj-d/vibewithai/blob/main/docs/guide/faq.md) | |
 
 ---
 
@@ -424,9 +424,9 @@ stays free of side effects.
 
 ## Status
 
-**1.1.1.** The full pipeline is implemented, tested end to end, and the public
+**1.1.2.** The full pipeline is implemented, tested end to end, and the public
 surface is stable — output shapes are pinned by golden tests, every promise in
-[SECURITY.md](SECURITY.md) has a test named after it, and both the module
+[SECURITY.md](https://github.com/ragulraj-d/vibewithai/blob/main/SECURITY.md) has a test named after it, and both the module
 layering and the repository layout are enforced by tests rather than described in
 prose.
 
@@ -442,10 +442,10 @@ Issues and feedback: [github.com/ragulraj-d/vibewithai/issues](https://github.co
 
 ## Contributing
 
-Contributions are welcome — see [CONTRIBUTING.md](.github/CONTRIBUTING.md) and the
-[Code of Conduct](.github/CODE_OF_CONDUCT.md). To report a vulnerability, follow
-[SECURITY.md](SECURITY.md) rather than opening a public issue.
+Contributions are welcome — see [CONTRIBUTING.md](https://github.com/ragulraj-d/vibewithai/blob/main/.github/CONTRIBUTING.md) and the
+[Code of Conduct](https://github.com/ragulraj-d/vibewithai/blob/main/.github/CODE_OF_CONDUCT.md). To report a vulnerability, follow
+[SECURITY.md](https://github.com/ragulraj-d/vibewithai/blob/main/SECURITY.md) rather than opening a public issue.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/ragulraj-d/vibewithai/blob/main/LICENSE)
