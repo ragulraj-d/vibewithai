@@ -17,6 +17,10 @@ repos:
       - id: mixed-line-ending
         args: [--fix=lf]
       - id: trailing-whitespace
+        # Two trailing spaces are a hard line break in Markdown, which is why
+        # .editorconfig preserves them there. Without this the two configs
+        # contradict each other and whoever commits last wins.
+        args: [--markdown-linebreak-ext=md]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.5.7

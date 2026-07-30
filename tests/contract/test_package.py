@@ -187,3 +187,51 @@ class TestPackagingClaims:
         # Guards against shipping a dev or local-version suffix to the index.
         assert "+" not in vibewithai.__version__
         assert "dev" not in vibewithai.__version__
+
+
+class TestEveryModuleIsImportable:
+    """A module that ships but cannot be imported fails only for the user.
+
+    The restructure into packages made this worth checking: a package missing
+    from the wheel, or a module with a broken deferred import, produces a clean
+    build, a passing test run, and an ImportError on someone else's machine.
+    """
+
+    def _modules(self) -> list[str]:
+        from tests.conftest import SRC_ROOT
+
+        found = []
+        for path in sorted(SRC_ROOT.rglob("*.py")):
+            relative = path.relative_to(SRC_ROOT.parent)
+            parts = list(relative.with_suffix("").parts)
+            if parts[-1] == "__init__":
+                parts.pop()
+            if parts[-1:] == ["__main__"]:
+                continue  # importing it would run the CLI
+            found.append(".".join(parts))
+        return found
+
+    def test_the_scan_finds_the_modules(self):
+        # Guards the test itself: an empty list would pass vacuously.
+        assert len(self._modules()) > 50
+
+    def test_every_module_imports_cleanly(self):
+        import importlib
+
+        failures = []
+        for name in self._modules():
+            try:
+                importlib.import_module(name)
+            except Exception as exc:
+                failures.append(f"{name}: {type(exc).__name__}: {exc}")
+        assert not failures, failures
+
+    def test_importing_everything_does_not_change_the_public_surface(self):
+        # Eagerly importing every submodule must not add or remove a name from
+        # the lazy root, or `dir(vibewithai)` would depend on what else ran.
+        import importlib
+
+        before = set(dir(vibewithai))
+        for name in self._modules():
+            importlib.import_module(name)
+        assert set(dir(vibewithai)) == before
