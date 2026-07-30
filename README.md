@@ -9,7 +9,7 @@ AI that performs engineering tasks — not a chat wrapper.
 [![PyPI](https://img.shields.io/pypi/v/vibewithai.svg)](https://pypi.org/project/vibewithai/)
 [![Python](https://img.shields.io/pypi/pyversions/vibewithai.svg)](https://pypi.org/project/vibewithai/)
 [![License](https://img.shields.io/pypi/l/vibewithai.svg)](https://github.com/ragulraj-d/vibewithai/blob/main/LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1353%20passing-brightgreen.svg)](https://github.com/ragulraj-d/vibewithai)
+[![Tests](https://img.shields.io/badge/tests-1396%20passing-brightgreen.svg)](https://github.com/ragulraj-d/vibewithai)
 [![Coverage](https://img.shields.io/badge/coverage-90%25-brightgreen.svg)](https://github.com/ragulraj-d/vibewithai)
 [![Typed](https://img.shields.io/badge/mypy-strict-blue.svg)](https://github.com/ragulraj-d/vibewithai)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -62,8 +62,13 @@ are missing.
 
 **Requires Python 3.11+.** Tested on 3.11–3.14 across Linux, macOS and Windows.
 
-Runtime dependencies are deliberately minimal: `httpx`, `platformdirs`, `rich`,
-`typer`. No vendor SDKs — all 16 providers are reached over plain HTTP.
+Eight runtime dependencies: `httpx`, `platformdirs`, `rich` and `typer` for the
+SDK itself, and `ruff`, `bandit`, `radon` and `libcst` for the analysis that runs
+before any model is consulted. No vendor SDKs — all 16 providers are reached over
+plain HTTP, so adding one costs nothing at install time.
+
+None of them is imported by `import vibewithai`, which is why the import stays
+around 2 ms whether or not an analyzer ever runs.
 
 ---
 
@@ -129,7 +134,7 @@ if not result.passed:          # False when blocking findings exist
 
 ## The API
 
-Nineteen commands, grouped by intent. Every one returns a `CommandResult`.
+Twenty commands, grouped by intent. Every one returns a `CommandResult`.
 
 ### Understand
 
@@ -260,7 +265,8 @@ open("report.md", "w").write(render(result, "markdown"))
 
 ## Supported providers
 
-All 16 work with an API key alone — no vendor SDKs, no extra dependencies.
+All 16 work with an API key alone. No vendor SDKs, and no per-provider
+packages — adding a provider never changes what you install.
 
 | Category | Providers |
 |---|---|
@@ -389,7 +395,7 @@ stays free of side effects.
 
 | Guide | |
 |---|---|
-| [Installation](docs/guide/installation.md) | Platforms, extras, verification |
+| [Installation](docs/guide/installation.md) | Platforms, verification, upgrading |
 | [Quick start](docs/guide/quickstart.md) | First run, walkthrough |
 | [Configuration](docs/guide/configuration.md) | Every setting and environment variable |
 | [API reference](docs/reference/api-reference.md) | Complete public surface |
@@ -406,7 +412,7 @@ stays free of side effects.
 
 | | |
 |---|---|
-| Tests | 1353 passing |
+| Tests | 1396 passing |
 | Coverage | 90% |
 | Type checking | `mypy --strict`, clean |
 | Linting | Ruff + Black, clean |
@@ -418,14 +424,17 @@ stays free of side effects.
 
 ## Status
 
-**1.0.0.** The full pipeline is implemented, tested end to end, and the public
-surface is stable — output shapes are pinned by golden tests, and every promise
-in [SECURITY.md](SECURITY.md) has a test named after it.
+**1.1.1.** The full pipeline is implemented, tested end to end, and the public
+surface is stable — output shapes are pinned by golden tests, every promise in
+[SECURITY.md](SECURITY.md) has a test named after it, and both the module
+layering and the repository layout are enforced by tests rather than described in
+prose.
 
-As a first release, the AI-backed commands have had far more automated testing
-than real-world mileage. Treat their output as a capable reviewer's opinion rather
-than ground truth — which is exactly why every finding carries a `confidence`
-score and a `source`. Deterministic static analysis is unaffected by this caveat.
+The AI-backed commands still have far more automated testing than real-world
+mileage. Treat their output as a capable reviewer's opinion rather than ground
+truth — which is exactly why every finding carries a `confidence` score and a
+`source`. Deterministic static analysis is unaffected by this caveat, and it is
+what `check` runs on.
 
 Issues and feedback: [github.com/ragulraj-d/vibewithai/issues](https://github.com/ragulraj-d/vibewithai/issues)
 

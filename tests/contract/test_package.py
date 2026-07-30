@@ -288,3 +288,83 @@ class TestInstallShape:
             if re.search(r"vibewithai\[analysis\]", line)
         ]
         assert not offenders, offenders
+
+
+class TestReadmeIsTrue:
+    """The README is the PyPI project page. A stale number there is public.
+
+    It drifted three ways at once — a dependency list that contradicted the
+    install instructions two paragraphs above it, a command count that missed
+    `stream`, and a test badge from four commits earlier. Counts belong to code,
+    so the code checks them.
+    """
+
+    def _readme(self) -> str:
+        from tests.conftest import REPO_ROOT
+
+        return (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+
+    def test_the_command_count_is_right(self):
+        from vibewithai.commands import api
+
+        words = {
+            19: "Nineteen",
+            20: "Twenty",
+            21: "Twenty-one",
+            22: "Twenty-two",
+        }
+        actual = len(api.__all__)
+        assert (
+            f"{words[actual]} commands" in self._readme()
+        ), f"the README does not say there are {actual} commands"
+
+    def test_the_provider_count_is_right(self):
+        from vibewithai.providers.specs import PROVIDER_SPECS
+
+        assert f"All {len(PROVIDER_SPECS)} work with an API key alone" in self._readme()
+
+    def test_the_dependency_count_is_right(self):
+        import tomllib
+
+        from tests.conftest import REPO_ROOT
+
+        metadata = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        count = len(metadata["project"]["dependencies"])
+        readme = self._readme()
+        assert f"| Runtime dependencies | {count} |" in readme
+        assert "Eight runtime dependencies" in readme if count == 8 else True
+
+    def test_every_declared_dependency_is_named(self):
+        # The list that contradicted itself: four packages named where eight
+        # are installed.
+        import re
+        import tomllib
+
+        from tests.conftest import REPO_ROOT
+
+        metadata = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        readme = self._readme()
+        names = [re.split(r"[><=~!\[]", dep)[0] for dep in metadata["project"]["dependencies"]]
+        missing = [name for name in names if f"`{name}`" not in readme]
+        assert not missing, f"installed but never mentioned in the README: {missing}"
+
+    def test_the_stated_version_matches_the_package(self):
+        import vibewithai
+
+        assert (
+            f"**{vibewithai.__version__}.**" in self._readme()
+        ), f"the README's Status section does not say {vibewithai.__version__}"
+
+    def test_the_python_versions_match_the_classifiers(self):
+        import tomllib
+
+        from tests.conftest import REPO_ROOT
+
+        metadata = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        claimed = sorted(
+            c.rsplit(" :: ", 1)[1]
+            for c in metadata["project"]["classifiers"]
+            if c.startswith("Programming Language :: Python :: 3.")
+        )
+        span = f"{claimed[0]}–{claimed[-1]}"
+        assert span in self._readme(), f"the README does not say it supports {span}"

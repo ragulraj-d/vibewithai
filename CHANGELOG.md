@@ -7,6 +7,20 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.1.1] — 2026-07-30
+
+### Fixed
+
+- **The PyPI project page contradicted itself.** It listed four runtime
+  dependencies two paragraphs below an install section describing eight, said
+  nineteen commands when `stream` made twenty, and carried a test count from
+  four commits earlier. Every one of those is public the moment a release ships.
+
+  The README's counts are now checked against the code: commands, providers,
+  dependencies, the stated version and the supported Python range. Each was
+  verified by reintroducing the stale value and watching the check fail.
+
+
 ## [1.1.0] — 2026-07-30
 
 ### Changed
