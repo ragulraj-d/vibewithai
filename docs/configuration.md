@@ -55,8 +55,9 @@ timeout = 30.0                   # overrides the top-level default
 base_url = "http://localhost:11434"
 model    = "llama3.1"
 
-[providers.oci]
-compartment_id = "ocid1.compartment.oc1..."   # unknown keys land in `extra`
+[providers.azure]
+base_url    = "https://your-resource.openai.azure.com"
+api_version = "2024-10-21"        # unknown keys land in `extra`
 
 [auth]
 verify_on_login    = true        # live health check per credential
@@ -66,6 +67,9 @@ max_fallbacks      = 3
 probe_unknown_keys = true        # identify keys matching no known prefix
 allow_local        = true        # fall back to a local Ollama
 preferred_order    = ["openai", "anthropic"]
+policy             = "auto"      # auto | fastest | cheapest | best_quality | local_only
+failure_threshold  = 3           # consecutive failures before a provider is skipped
+cooldown           = 60.0        # seconds it stays out before a probe is allowed
 
 [analysis]
 analyzers         = ["ast", "ruff", "bandit", "radon"]
