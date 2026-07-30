@@ -289,12 +289,17 @@ class TestChangedOnlyForCiCost:
 
     @pytest.mark.parametrize("command", ["check", "review", "security"])
     def test_the_flag_exists_on_the_commands_ci_runs(self, command):
-        from typer.testing import CliRunner
+        # Read from the command's declared parameters, not its rendered help.
+        # Rich styles an option name per hyphen-separated run, so under a
+        # colour-emitting terminal `--changed-only` reaches the buffer as three
+        # escape-wrapped fragments and no substring search finds it.
+        from typer.main import get_command
 
         from vibewithai.cli import app
 
-        result = CliRunner().invoke(app, [command, "--help"])
-        assert "--changed-only" in result.output
+        group = get_command(app)
+        options = {opt for param in group.commands[command].params for opt in param.opts}
+        assert "--changed-only" in options
 
     @pytest.mark.parametrize("command", ["review", "security"])
     def test_the_api_accepts_paths(self, command):

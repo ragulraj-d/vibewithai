@@ -45,13 +45,23 @@ _VENDOR_VARS = (
 def fixed_terminal_width(monkeypatch: pytest.MonkeyPatch) -> None:
     """Pin the terminal width so rendered-output assertions are deterministic.
 
-    `rich` wraps at the terminal width, which differs between a developer's
-    shell and a CI runner. Without pinning, a test that passes locally can fail
-    in CI purely because a path or table cell wrapped at a different column.
+    `rich` wraps at the terminal width and styles according to the terminal's
+    colour support, both of which differ between a developer's shell and a CI
+    runner. Without pinning, a test that passes locally fails in CI purely
+    because a cell wrapped at a different column or a word was split across two
+    escape sequences.
     """
     monkeypatch.setenv("COLUMNS", "200")
     monkeypatch.setenv("LINES", "50")
     monkeypatch.delenv("TERM", raising=False)
+
+    # Colour is pinned off for the same reason as width. `rich` styles an option
+    # name one hyphen-separated run at a time, so with colour on `--changed-only`
+    # arrives as three escape-wrapped fragments and `"--changed-only" in output`
+    # is False. GitHub Actions forces colour on, which is how that reached CI
+    # and not a single developer's terminal.
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
 
     # The CLI's Console objects are module-level, so an environment variable set
     # after import may not reach them. Setting the width directly is exact.

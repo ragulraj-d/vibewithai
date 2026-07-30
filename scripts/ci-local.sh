@@ -6,11 +6,22 @@
 # machine. Passing on a newer interpreter proves nothing about 3.11, so this
 # script builds a 3.11 environment if one is not already present.
 #
+# It also exports the environment variables a runner sets, because rendering
+# and terminal detection depend on them.
+#
 #   ./scripts/ci-local.sh            # use ./.venv311, creating it if needed
 #   PY=/path/to/python3.11 ./scripts/ci-local.sh
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
+
+# The environment a runner has, not the one a developer has. Rich renders
+# differently under GITHUB_ACTIONS — it forces colour on, which splits styled
+# words across escape sequences — and a v1.0.0 release was blocked by a test
+# that passed on every developer machine and failed on all twelve runners.
+# Parity means the variables too, not just the commands and the Python version.
+export CI=true
+export GITHUB_ACTIONS=true
 
 VENV="${VENV:-.venv311}"
 PY="${PY:-}"
