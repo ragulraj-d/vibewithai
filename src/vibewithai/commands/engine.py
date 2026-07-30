@@ -1,0 +1,593 @@
+"""The shared execution engine behind every command.
+
+One pipeline serves all twenty commands:
+
+1. **Scan** the project (cached by file digest).
+2. **Analyse** locally with every available static tool.
+3. **Decide whether the AI is needed at all.** ``check()`` in offline mode, or a
+   project with no findings and no question, may finish here — free and instant.
+4. **Build a bounded context** from the target file, its collaborators and the
+   findings already established.
+5. **Call the model** through the auth manager, which retries transient failures
+   and falls back to another provider on rate limits and outages.
+6. **Parse the structured response** into findings, suggestions and artifacts.
+7. **Return a** :class:`~vibewithai.models.CommandResult`.
+
+Because the differences between commands are entirely declarative
+(:mod:`vibewithai.prompts`), the behaviour that matters — caching, error
+handling, provider fallback, response validation, artifact safety — is
+implemented exactly once and is identical everywhere.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import TYPE_CHECKING, Any, Final
+
+from vibewithai.core.cache import Cache, NullCache, cache_key
+from vibewithai.core.logging import get_logger, log_context
+from vibewithai.exceptions import ContextBuildError, VibeError
+from vibewithai.models import (
+    CommandResult,
+    Finding,
+    Severity,
+    SourceLocation,
+    Status,
+    Suggestion,
+    result_timer,
+)
+from vibewithai.prompts import TaskSpec, task_for
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    from vibewithai.analysis import AnalysisReport
+    from vibewithai.config import Config
+    from vibewithai.providers.base import Completion, Provider
+    from vibewithai.scanner import ProjectInfo
+
+__all__ = ["execute_task"]
+
+_log = get_logger(__name__)
+
+#: Matches a fenced code block, so a model that wraps its JSON despite being
+#: asked not to is still parsed rather than rejected.
+_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
+
+#: Cap on artifacts accepted from one response, to bound memory and blast radius.
+_MAX_ARTIFACTS: Final = 25
+
+
+def execute_task(
+    name: str,
+    *,
+    target: Path | str | None = None,
+    question: str | None = None,
+    config: Config | None = None,
+    apply: bool = False,
+    provider: str | None = None,
+    extra_context: str | None = None,
+    paths: Sequence[Path | str] | None = None,
+) -> CommandResult:
+    """Run one engineering task end to end.
+
+    Args:
+        name: Task name, matching a key in :data:`~vibewithai.prompts.TASKS`.
+        target: File to focus on. ``None`` scopes the task to the whole project.
+        question: The developer's question, for interactive tasks.
+        config: Active configuration. Loaded if omitted.
+        apply: Whether generated artifacts may be written to disk. Defaults to
+            ``False``: nothing touches the workspace unless explicitly asked.
+        provider: Force a specific provider for this call.
+        extra_context: Additional text to include, such as a stack trace or diff.
+        paths: Optional project-relative paths to scan instead of the entire project.
+
+    Returns:
+        A populated :class:`~vibewithai.models.CommandResult`. Failures are
+        returned as an errored result rather than raised, so a caller can always
+        inspect ``result.error`` instead of wrapping every call in ``try``.
+    """
+    result = CommandResult(command=name)
+    with result_timer() as timer, log_context(command=name):
+        try:
+            result = _run(
+                name,
+                target=target,
+                question=question,
+                config=config,
+                apply=apply,
+                provider=provider,
+                extra_context=extra_context,
+                paths=paths,
+            )
+        except VibeError as exc:
+            # `message` is a reserved LogRecord attribute; passing it via extra
+            # raises KeyError inside logging itself, which would turn a handled
+            # error into an unhandled one at the worst possible moment.
+            _log.error("command failed", extra={"error": exc.code, "detail": exc.message})
+            result = CommandResult.from_error(name, exc)
+        except Exception as exc:
+            _log.exception("unexpected command failure")
+            result = CommandResult.from_error(name, exc)
+    timer.apply(result)
+    return result
+
+
+def _run(
+    name: str,
+    *,
+    target: Path | str | None,
+    question: str | None,
+    config: Config | None,
+    apply: bool,
+    provider: str | None,
+    extra_context: str | None,
+    paths: Sequence[Path | str] | None,
+) -> CommandResult:
+    """Execute the pipeline. Errors propagate to :func:`execute_task`."""
+    from vibewithai.analysis import run_analysis
+    from vibewithai.config import get_active_config
+    from vibewithai.scanner import scan_project
+
+    spec = task_for(name)
+    active = config or get_active_config()
+    result = CommandResult(command=name)
+
+    project = scan_project(config=active, paths=paths)
+    # Validate the target before doing any work. Silently widening the scope to
+    # the whole project would make a typo look like a successful run over the
+    # wrong thing, which is worse than a clear error.
+    if target is not None and project.module_for(target) is None:
+        raise ContextBuildError(
+            f"{target} is not part of the project at {active.project_root}.",
+            remediation=(
+                "Check the path is inside the project and not excluded by "
+                "`analysis.exclude`, or pass --project-root."
+            ),
+            context={"target": str(target), "root": str(active.project_root)},
+        )
+
+    cache = _build_cache(active)
+    report = run_analysis(project, active, cache=cache)
+
+    result.metrics.update(project.metrics())
+    result.metrics.update(report.metrics())
+    result.extend_findings(_scoped(report, target, project))
+
+    # Local analysis alone may be the whole answer. Skipping the model here is
+    # what makes `check` free and instant on an unchanged project.
+    if not spec.needs_ai or active.offline or not _ai_available():
+        return _finish_locally(result, report, active, spec, offline=active.offline)
+
+    context = _build_context(project, active, target, report, question)
+    if extra_context:
+        context.add("Additional context", extra_context)
+    result.metadata["context"] = context.to_dict()
+
+    completion = _invoke(spec, context.render(), question, active, cache, provider)
+    result.provider = completion.provider
+    result.model = completion.model
+    result.usage = completion.usage
+
+    payload = _parse_response(completion.text)
+    if payload is None:
+        result.summary = completion.text.strip()[:1000] or "The model returned no usable output."
+        result.confidence = 0.3
+        result.status = Status.WARNING
+        result.metadata["unstructured"] = True
+        return result
+
+    _apply_payload(result, payload, spec, target, active, apply=apply)
+    result.derive_status(blocking=active.analysis.blocking_severity)
+    result.derive_score()
+    return result
+
+
+def _ai_available() -> bool:
+    """Return whether a provider has been authenticated in this process."""
+    from vibewithai.auth import get_auth_manager
+
+    return get_auth_manager().is_authenticated
+
+
+def _build_cache(config: Config) -> Cache:
+    """Return the configured cache backend."""
+    if not config.cache.enabled:
+        return NullCache()
+    from vibewithai.config import cache_dir
+    from vibewithai.core.cache import DiskCache
+
+    return DiskCache(
+        config.cache.directory or cache_dir(),
+        default_ttl=config.cache.ttl,
+        max_entries=config.cache.max_entries,
+    )
+
+
+def _scoped(
+    report: AnalysisReport, target: Path | str | None, project: ProjectInfo
+) -> list[Finding]:
+    """Return findings relevant to the requested scope.
+
+    Args:
+        report: The analysis report.
+        target: File the command was scoped to, if any.
+        project: The scanned project.
+
+    Returns:
+        Findings for the target file, or all of them for a project-wide run.
+    """
+    if target is None:
+        return list(report.findings)
+    module = project.module_for(target)
+    if module is None:
+        return list(report.findings)
+    return [f for f in report.findings if f.location and f.location.path == module.path]
+
+
+def _finish_locally(
+    result: CommandResult,
+    report: AnalysisReport,
+    config: Config,
+    spec: TaskSpec,
+    *,
+    offline: bool,
+) -> CommandResult:
+    """Complete a command using static analysis alone.
+
+    Args:
+        result: Result being assembled.
+        report: The analysis report.
+        config: Active configuration.
+        spec: The task specification.
+        offline: Whether offline mode caused the AI to be skipped.
+
+    Returns:
+        The finished result.
+    """
+    result.derive_status(blocking=config.analysis.blocking_severity)
+    result.derive_score()
+    counts = result.counts_by_severity
+    blocking = sum(
+        count
+        for severity, count in counts.items()
+        if Severity(severity) >= config.analysis.blocking_severity
+    )
+
+    if result.findings:
+        result.summary = (
+            f"{len(result.findings)} issues found across "
+            f"{int(result.metrics.get('files', 0))} files"
+            f" ({blocking} at or above {config.analysis.blocking_severity.value})."
+        )
+    else:
+        result.summary = "No issues found by local static analysis."
+
+    if spec.needs_ai:
+        reason = (
+            "offline mode is enabled"
+            if offline
+            else "no AI provider is connected — run vibewithai.login()"
+        )
+        result.summary += f" AI analysis was skipped because {reason}."
+        result.metadata["ai_skipped"] = reason
+        result.confidence = 0.7
+
+    result.metadata["analyzers"] = report.analyzers_run
+    if report.analyzers_skipped:
+        result.metadata["analyzers_skipped"] = report.analyzers_skipped
+    return result
+
+
+def _build_context(
+    project: ProjectInfo,
+    config: Config,
+    target: Path | str | None,
+    report: AnalysisReport,
+    question: str | None,
+) -> Any:
+    """Assemble the prompt context for this request."""
+    from vibewithai.context import build_context
+
+    return build_context(
+        project,
+        config,
+        target=target,
+        findings=report.findings,
+        question=question,
+    )
+
+
+def _invoke(
+    spec: TaskSpec,
+    context: str,
+    question: str | None,
+    config: Config,
+    cache: Cache,
+    provider: str | None,
+) -> Completion:
+    """Call the model, using the cache and provider fallback.
+
+    Responses are cached against the exact prompt, so re-running a command on
+    unchanged code costs nothing. That is what makes iterating on a report
+    practical rather than expensive.
+
+    Args:
+        spec: Task specification.
+        context: Rendered context.
+        question: The developer's question.
+        config: Active configuration.
+        cache: Response cache.
+        provider: Force a specific provider.
+
+    Returns:
+        The model's completion.
+    """
+    from vibewithai.auth import get_auth_manager
+    from vibewithai.providers.base import Completion as _Completion
+    from vibewithai.providers.base import Message
+
+    system, user = spec.build(context, question)
+    key = cache_key(spec.name, system, user, provider or "auto", namespace="ai")
+
+    cached = cache.get(key)
+    if isinstance(cached, dict) and "text" in cached:
+        from vibewithai.models import TokenUsage
+
+        _log.info("using cached AI response", extra={"task": spec.name})
+        return _Completion(
+            text=str(cached["text"]),
+            provider=str(cached.get("provider", "cache")),
+            model=str(cached.get("model", "cache")),
+            usage=TokenUsage(cached_tokens=int(cached.get("prompt_tokens", 0))),
+            finish_reason="cached",
+        )
+
+    manager = get_auth_manager()
+    messages = [Message.system(system), Message.user(user)]
+
+    def call(instance: Provider) -> Completion:
+        from vibewithai.utils.retry import RetryPolicy, retry_call
+
+        settings = config.provider_settings(instance.name)
+        return retry_call(
+            lambda: instance.chat(
+                messages,
+                temperature=spec.temperature,
+                max_output_tokens=min(spec.max_output_tokens, settings.max_output_tokens),
+                json_mode=True,
+            ),
+            policy=RetryPolicy(attempts=settings.max_retries + 1),
+            label=f"{spec.name}:{instance.name}",
+        )
+
+    completion = (
+        call(manager.provider(provider)) if provider else manager.execute(call, label=spec.name)
+    )
+    cache.set(
+        key,
+        {
+            "text": completion.text,
+            "provider": completion.provider,
+            "model": completion.model,
+            "prompt_tokens": completion.usage.prompt_tokens,
+        },
+    )
+    return completion
+
+
+def _parse_response(text: str) -> dict[str, Any] | None:
+    """Extract the JSON object from a model response.
+
+    Models occasionally wrap JSON in a code fence or add a sentence before it,
+    despite instructions. Rather than fail, the object is located and parsed —
+    a rigid parser would turn a cosmetic deviation into a hard error.
+
+    Args:
+        text: Raw response text.
+
+    Returns:
+        The parsed object, or ``None`` when no JSON object could be recovered.
+    """
+    if not text or not text.strip():
+        return None
+
+    candidates = [text.strip()]
+    fenced = _FENCE.search(text)
+    if fenced:
+        candidates.insert(0, fenced.group(1))
+
+    start, end = text.find("{"), text.rfind("}")
+    if start != -1 and end > start:
+        candidates.append(text[start : end + 1])
+
+    for candidate in candidates:
+        try:
+            parsed = json.loads(candidate)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    _log.warning("could not parse a JSON object from the model response")
+    return None
+
+
+def _apply_payload(
+    result: CommandResult,
+    payload: dict[str, Any],
+    spec: TaskSpec,
+    target: Path | str | None,
+    config: Config,
+    *,
+    apply: bool,
+) -> None:
+    """Merge a parsed model response into the result.
+
+    Args:
+        result: Result being assembled.
+        payload: Parsed response.
+        spec: Task specification.
+        target: Target file, used to attribute findings without a path.
+        config: Active configuration.
+        apply: Whether artifacts may be written to disk.
+    """
+    summary = payload.get("summary")
+    if isinstance(summary, str) and summary.strip():
+        result.summary = summary.strip()
+
+    target_path = str(target) if target else None
+    for raw in _as_list(payload.get("findings")):
+        finding = _finding_from(raw, target_path, result.provider)
+        if finding is not None:
+            result.add_finding(finding)
+
+    for raw in _as_list(payload.get("suggestions")):
+        suggestion = _suggestion_from(raw)
+        if suggestion is not None:
+            result.add_suggestion(suggestion)
+
+    notes = _as_list(payload.get("notes"))
+    if notes:
+        result.metadata["notes"] = [str(n) for n in notes[:10]]
+
+    if spec.produces_artifacts:
+        _collect_artifacts(result, payload, config, apply=apply)
+
+    ai_findings = [f for f in result.findings if f.source.startswith("ai:")]
+    if ai_findings:
+        result.confidence = round(sum(f.confidence for f in ai_findings) / len(ai_findings), 3)
+
+
+def _collect_artifacts(
+    result: CommandResult, payload: dict[str, Any], config: Config, *, apply: bool
+) -> None:
+    """Record generated artifacts, writing them only when authorised.
+
+    Artifacts are returned as data by default. Writing requires ``apply=True``
+    *and* passes through :func:`~vibewithai.utils.fs.safe_write`, which refuses
+    paths outside the project root and backs up anything it replaces.
+
+    Args:
+        result: Result being assembled.
+        payload: Parsed response.
+        config: Active configuration.
+        apply: Whether writing is authorised.
+    """
+    raw = payload.get("artifacts")
+    if not isinstance(raw, dict):
+        return
+
+    for index, (path, content) in enumerate(raw.items()):
+        if index >= _MAX_ARTIFACTS:
+            result.metadata["artifacts_truncated"] = True
+            break
+        if not isinstance(content, str) or not content.strip():
+            continue
+        result.artifacts[str(path)] = content
+
+    if not apply or not result.artifacts:
+        if result.artifacts:
+            result.metadata["artifacts_written"] = False
+            result.summary += (
+                f" {len(result.artifacts)} file(s) proposed; "
+                f"pass apply=True (or --yes) to write them."
+            )
+        return
+
+    from vibewithai.utils.fs import safe_write
+
+    written: list[str] = []
+    for path, content in result.artifacts.items():
+        try:
+            destination = safe_write(
+                config.project_root / path,
+                content,
+                root=config.project_root,
+                confirmed=True,
+                operation=result.command,
+            )
+        except VibeError as exc:
+            _log.warning("artifact not written", extra={"path": path, "error": exc.code})
+            result.metadata.setdefault("write_errors", []).append({path: exc.message})
+            continue
+        written.append(str(destination.relative_to(config.project_root)))
+
+    result.metadata["artifacts_written"] = written
+    if written:
+        result.summary += f" Wrote {len(written)} file(s)."
+
+
+def _as_list(value: Any) -> list[Any]:
+    """Return ``value`` as a list, tolerating a single item or ``None``."""
+    if value is None:
+        return []
+    return list(value) if isinstance(value, list) else [value]
+
+
+def _finding_from(raw: Any, target: str | None, provider: str | None) -> Finding | None:
+    """Build a :class:`Finding` from a model-supplied object.
+
+    Invalid entries are dropped rather than raised on: one malformed item in a
+    list of twenty should not discard the other nineteen.
+
+    Args:
+        raw: The model's finding object.
+        target: Target path, used when the model omits one.
+        provider: Provider name, recorded in ``source``.
+
+    Returns:
+        The finding, or ``None`` if it could not be built.
+    """
+    if not isinstance(raw, dict):
+        return None
+    title = str(raw.get("title") or "").strip()
+    if not title:
+        return None
+
+    location = None
+    path = raw.get("path") or target
+    if path:
+        line = raw.get("line")
+        location = SourceLocation(
+            path=str(path),
+            line=int(line) if isinstance(line, int) and line > 0 else None,
+            symbol=str(raw["symbol"]) if raw.get("symbol") else None,
+        )
+
+    try:
+        severity = Severity(str(raw.get("severity", "info")).strip().lower())
+    except ValueError:
+        severity = Severity.INFO
+
+    confidence = raw.get("confidence", 0.7)
+    if not isinstance(confidence, (int, float)) or not 0.0 <= float(confidence) <= 1.0:
+        confidence = 0.7
+
+    return Finding(
+        title=title[:200],
+        detail=str(raw.get("detail") or "").strip(),
+        severity=severity,
+        location=location,
+        source=f"ai:{provider or 'unknown'}",
+        confidence=float(confidence),
+        fix=str(raw["fix"]) if raw.get("fix") else None,
+        tags=("ai",),
+    )
+
+
+def _suggestion_from(raw: Any) -> Suggestion | None:
+    """Build a :class:`Suggestion` from a model-supplied object."""
+    if not isinstance(raw, dict):
+        return None
+    title = str(raw.get("title") or "").strip()
+    if not title:
+        return None
+    effort = str(raw.get("effort", "low")).strip().lower()
+    return Suggestion(
+        title=title[:200],
+        rationale=str(raw.get("rationale") or "").strip(),
+        diff=str(raw["diff"]) if raw.get("diff") else None,
+        effort=effort if effort in {"low", "medium", "high"} else "low",
+    )

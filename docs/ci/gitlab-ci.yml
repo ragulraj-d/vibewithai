@@ -1,0 +1,12 @@
+image: python:3.11
+
+stages: [test]
+
+quality:
+  stage: test
+  script:
+    - python -m pip install -e ".[dev]"
+    - python -m pytest -q --cov
+    - ruff check .
+    - mypy
+    - black --check .

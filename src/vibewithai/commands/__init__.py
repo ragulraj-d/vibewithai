@@ -1,0 +1,55 @@
+"""The command layer: one function per engineering task.
+
+Import these from the package root rather than here::
+
+    import vibewithai
+    vibewithai.check()
+"""
+
+from __future__ import annotations
+
+from vibewithai.commands.api import (
+    ask,
+    changelog,
+    chat,
+    check,
+    comment,
+    commit,
+    coverage,
+    debug,
+    deploy,
+    document,
+    explain,
+    fix,
+    generate,
+    optimize,
+    readme,
+    refactor,
+    review,
+    security,
+    test,
+)
+from vibewithai.commands.engine import execute_task
+
+__all__ = [
+    "ask",
+    "changelog",
+    "chat",
+    "check",
+    "comment",
+    "commit",
+    "coverage",
+    "debug",
+    "deploy",
+    "document",
+    "execute_task",
+    "explain",
+    "fix",
+    "generate",
+    "optimize",
+    "readme",
+    "refactor",
+    "review",
+    "security",
+    "test",
+]

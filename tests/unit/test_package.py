@@ -1,0 +1,132 @@
+"""Tests for the public package surface, lazy loading and import cost.
+
+Import time is a product requirement, not a nice-to-have: the SDK is meant to sit
+inside editor plugins and pre-commit hooks where a slow import is felt on every
+invocation. These tests fail the build if that regresses.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+
+import pytest
+
+import vibewithai
+
+#: Budget for `import vibewithai` in a cold subprocess.
+IMPORT_BUDGET_MS = 100.0
+
+#: Modules that must NOT be imported as a side effect of importing the package.
+#: Each one represents real work (config parsing, HTTP setup, terminal probing)
+#: that must be deferred until a caller actually needs it.
+_FORBIDDEN_EAGER_IMPORTS = ("httpx", "typer", "rich", "vibewithai.config", "vibewithai.cli")
+
+
+def _run(code: str) -> subprocess.CompletedProcess[str]:
+    """Execute ``code`` in a clean interpreter with imports isolated."""
+    return subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [sys.executable, "-I", "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+class TestPublicSurface:
+    def test_exposes_a_version(self):
+        assert isinstance(vibewithai.__version__, str)
+        assert vibewithai.__version__.count(".") >= 2
+
+    def test_every_exported_name_resolves(self):
+        for name in vibewithai.__all__:
+            assert getattr(vibewithai, name) is not None, name
+
+    def test_all_matches_exports(self):
+        # __all__ is written out literally for static analysers; this keeps it
+        # from drifting away from the lazy loader's export table.
+        assert set(vibewithai.__all__) == set(vibewithai._EXPORTS) | {"__version__"}
+
+    def test_dir_matches_all(self):
+        assert set(dir(vibewithai)) == set(vibewithai.__all__)
+
+    def test_unknown_attributes_raise_attribute_error(self):
+        with pytest.raises(AttributeError, match="no attribute"):
+            _ = vibewithai.definitely_not_a_real_symbol
+
+    def test_repeated_access_returns_the_same_object(self):
+        assert vibewithai.Severity is vibewithai.Severity
+
+    def test_key_types_are_reachable_from_the_top_level(self):
+        assert vibewithai.Severity.HIGH.value == "high"
+        assert vibewithai.Status.SUCCESS.exit_code == 0
+        assert vibewithai.CommandResult(command="check").ok is True
+
+
+class TestImportCost:
+    def test_import_stays_within_budget(self):
+        # Measured in a cold subprocess: an in-process timing would be
+        # meaningless once the module is already in sys.modules.
+        code = (
+            "import time, importlib\n"
+            "start = time.perf_counter()\n"
+            "importlib.import_module('vibewithai')\n"
+            "print((time.perf_counter() - start) * 1000)\n"
+        )
+        result = _run(code)
+        assert result.returncode == 0, result.stderr
+        elapsed_ms = float(result.stdout.strip())
+        assert (
+            elapsed_ms < IMPORT_BUDGET_MS
+        ), f"import took {elapsed_ms:.1f}ms (budget {IMPORT_BUDGET_MS}ms)"
+
+    @pytest.mark.parametrize("module", _FORBIDDEN_EAGER_IMPORTS)
+    def test_heavy_modules_are_not_imported_eagerly(self, module):
+        result = _run(f"import sys, vibewithai; print({module!r} in sys.modules)")
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "False", f"{module} was imported eagerly"
+
+    def test_import_performs_no_filesystem_or_network_work(self):
+        # Guards the "no side effects at import" promise: if the package read
+        # config or probed a provider, these hooks would fire.
+        code = """
+import builtins, socket, sys
+opened, connected = [], []
+real_open = builtins.open
+def tracking_open(file, *a, **k):
+    opened.append(str(file))
+    return real_open(file, *a, **k)
+builtins.open = tracking_open
+def blocked(*a, **k):
+    connected.append(a)
+    raise AssertionError("network access during import")
+socket.socket.connect = blocked
+import vibewithai
+builtins.open = real_open
+print(len([p for p in opened if not p.endswith(('.py', '.pyc'))]), len(connected))
+"""
+        result = _run(code)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "0 0"
+
+    def test_touching_a_symbol_loads_only_its_module(self):
+        result = _run(
+            "import sys, vibewithai; vibewithai.Severity; "
+            "print('vibewithai.models' in sys.modules, 'vibewithai.config' in sys.modules)"
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "True False"
+
+
+class TestConsoleScript:
+    def test_version_flag_reports_the_version(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "vibewithai.cli", "--version"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        assert vibewithai.__version__ in result.stdout

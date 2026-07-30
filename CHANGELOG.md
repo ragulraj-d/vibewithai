@@ -1,0 +1,149 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.1] — 2026-07-30
+
+### Security
+
+- **API keys for Groq, Fireworks, Perplexity and GitHub fine-grained tokens were
+  not redacted from log output.** The vendor pattern list had drifted from the
+  provider catalogue, so `gsk_…`, `fw_…`, `pplx-…` and `github_pat_…` credentials
+  could appear in plaintext in logs and CI transcripts, and were missed by the
+  hard-coded-secret analyzer. All four are now masked, and a behavioural test
+  synthesises a key from every provider's own declared prefix and asserts it is
+  redacted — so a provider can no longer be added without redaction coverage.
+
+### Fixed
+
+- **Conventional vendor environment variables were ignored for 12 of 16
+  providers.** The credential store kept its own four-entry table while the
+  provider catalogue listed variables for every provider, so `XAI_API_KEY`,
+  `GROQ_API_KEY`, `MISTRAL_API_KEY`, `HF_TOKEN`, `GITHUB_TOKEN`,
+  `DEEPSEEK_API_KEY`, `COHERE_API_KEY`, `TOGETHER_API_KEY`,
+  `PERPLEXITY_API_KEY`, `OPENROUTER_API_KEY`, `FIREWORKS_API_KEY` and
+  `AZURE_OPENAI_API_KEY` were documented as honoured but silently did nothing.
+  The catalogue is now the single source of truth, with a test asserting the two
+  can never diverge again.
+
+### Changed
+
+- **Removed AWS Bedrock, Google Vertex AI and OCI Generative AI.** They were
+  advertised but had no working authentication, requiring cloud-native request
+  signing rather than bearer tokens. The catalogue is now 16 providers that all
+  work with an API key alone. Reach those models via OpenRouter meanwhile.
+- Rewrote the project description for the package index: structured overview,
+  full command reference, and enterprise sections on security, data governance,
+  CI/CD and extensibility.
+
+### Removed
+
+- Dead code: `ProviderSpec.openai_compatible` (written by every spec, never
+  read), `ProviderSpec.supports_embeddings`, `AnalysisReport.by_severity`, and
+  the now-unused `AuthStyle.SIGV4`.
+
+## [0.1.0] — 2026-07-30
+
+Initial public release.
+
+### Fixed
+
+- **`--format json` output was corrupted.** Machine-readable output was printed
+  through `rich`, which soft-wraps at the terminal width and inserted newlines
+  inside JSON strings — `vibewithai check --format json | jq` failed. Non-terminal
+  formats now write straight to stdout.
+- **The error handler could crash.** `commands.engine` logged `extra={"message": …}`;
+  `message` is a reserved `LogRecord` attribute, so `logging` raised `KeyError`
+  and turned a handled error into an unhandled one.
+- **A target outside the project was silently ignored**, widening the scope to the
+  whole project. A mistyped path now raises `ContextBuildError` with the reason.
+- **`CommandResult.ok` wrongly excluded `FAILED`.** A run that completed and found
+  blocking issues is a successful analysis with a bad verdict, not a failed run.
+  `ok` is now true for everything except `ERROR`; `passed` remains the quality gate.
+- **`optimize` and `deploy` rejected `--offline` and `--fail-on`**, unlike every
+  other analysis command.
+- **`vibewithai init` aborted** when Enter was pressed at the API-key prompt
+  instead of skipping.
+- Static-analysis and type-checking cleanups across the analysis, authentication,
+  reporting, context, coverage, and OpenAI-compatible provider paths. Malformed
+  completion choices now produce a domain error instead of reaching response
+  parsing unchecked.
+- Secret detection now coalesces overlapping pattern matches, so one credential
+  is reported once at its strongest severity instead of producing duplicates.
+
+### Added
+
+- **Plugin registry** (`vibewithai.plugins`) — one facade for providers,
+  analyzers, and report renderers, with explicit entry-point discovery through
+  the ``vibewithai.plugins`` group.
+- **Release and adoption material** — OIDC-based PyPI release workflow, GitLab,
+  Jenkins and Azure DevOps CI examples, plus best-practice, migration, and
+  release-notes guides.
+- **Changed-only scanning** — `vibewithai check --changed-only` limits project
+  analysis to Python paths changed from `HEAD`.
+- **Examples and benchmarks** — minimal FastAPI, Flask, and data-science
+  examples, plus a repeatable import and cache-speed benchmark script.
+
+### Added — Phase 1: foundation layer
+
+- **Exception hierarchy** (`vibewithai.exceptions`) — a single `VibeError` root
+  with stable machine-readable `code` values and an actionable `remediation`
+  hint on every error. Covers configuration, credentials, validation, filesystem,
+  provider, rate-limit, timeout and analysis failures.
+- **Structured result models** (`vibewithai.models`) — `CommandResult`,
+  `Finding`, `Suggestion`, `SourceLocation`, `TokenUsage`, plus `Status` and
+  `Severity` enums with rank-based ordering and POSIX exit-code mapping. Results
+  carry `score` and `metrics` and serialise via `to_dict()` / `to_json()`.
+- **Structured logging** (`vibewithai.core.logging`) — text and JSON formatters,
+  `contextvars`-based field binding via `log_context()`, and a `RedactingFilter`
+  that scrubs credential-shaped values from messages *and* structured fields.
+  A `NullHandler` is installed at import, so the library is silent until an
+  application calls `configure_logging()`.
+- **Layered configuration** (`vibewithai.config`) — immutable, self-validating
+  settings dataclasses resolved from explicit arguments, `VIBEWITHAI_*`
+  environment variables, project config (`vibewithai.toml`, `.vibewithai.toml`,
+  `[tool.vibewithai]`), user config, and built-in defaults.
+- **Credential handling** (`vibewithai.config.secrets`) — an opaque `Secret`
+  type that masks itself in `str()`, `repr()`, f-strings, and refuses to pickle;
+  plus a `CredentialStore` writing `0600` files in the user config directory
+  only, honouring conventional per-provider environment variables.
+- **Cache layer** (`vibewithai.core.cache`) — a `Cache` protocol with `DiskCache`
+  (content-addressed, atomic writes, TTL expiry, oldest-first eviction) and
+  `NullCache`. Cache failures always degrade to a miss, never an error.
+- **Safe filesystem utilities** (`vibewithai.utils.fs`) — atomic writes,
+  pre-write backups, project-root containment checks, size- and encoding-guarded
+  reads, and a pruning directory walker.
+- **Retry policy** (`vibewithai.utils.retry`) — exponential backoff with full
+  jitter that retries only genuinely transient failures and honours
+  server-supplied `Retry-After`.
+- **Token budgeting** (`vibewithai.utils.text`) — dependency-free conservative
+  token estimation and code-aware truncation.
+- Packaging, CI workflow, pre-commit configuration and documentation set.
+
+### Security
+
+- Credentials are resolved only from the environment and the user-level store —
+  never from project configuration files — so a key cannot reach version control
+  through a committed config file.
+- All log records pass through redaction before emission.
+- Writes are refused outside the project root and, for existing files, without
+  explicit caller confirmation.
+
+## Roadmap
+
+- **Phase 2** — universal `login()`: provider registry, key-shape detection,
+  live verification, and automatic runtime fallback across providers.
+- **Phase 3** — provider implementations for the full supported set.
+- **Phase 4** — project scanner and static-analysis pipeline
+  (AST, Ruff, Bandit, Radon, LibCST) with incremental caching.
+- **Phase 5** — context builder and the command layer (`check`, `review`, `fix`,
+  `security`, `document`, `test`, …).
+- **Phase 6** — CLI, report renderers (JSON/Markdown/HTML), plugin registry,
+  and CI/CD integration templates.
+
+[Unreleased]: https://github.com/ragulraj-d/vibewithai/commits/main
