@@ -45,17 +45,22 @@ dependencies = [
   "platformdirs>=4.2",
   "rich>=13.7",
   "typer>=0.12",
-]
-
-[project.optional-dependencies]
-analysis = [
+  # The static-analysis backends. Previously an `[analysis]` extra, which meant
+  # the default install produced a tool that ran but found almost nothing —
+  # the flagship command is deterministic analysis, and gating it behind an
+  # extra put the good first run behind a step most people never took.
   "bandit>=1.7",
   "libcst>=1.4",
   "radon>=6.0",
   "ruff>=0.5",
 ]
+
+[project.optional-dependencies]
+# Kept so `pip install vibewithai[analysis]` — which appears in released docs,
+# CI files and lockfiles — resolves rather than erroring. It installs nothing
+# extra now, because everything it named is in the base install.
+analysis = []
 dev = [
-  "vibewithai[analysis]",
   "black>=24.4",
   "coverage[toml]>=7.5",
   "mypy>=1.10",

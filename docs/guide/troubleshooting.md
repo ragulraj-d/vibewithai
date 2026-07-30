@@ -86,7 +86,7 @@ from the correct project root, or set `VIBEWITHAI_PROJECT_ROOT`.
 ## `AnalyzerNotAvailableError`
 
 ```bash
-pip install "vibewithai[analysis]"
+pip install --force-reinstall vibewithai
 ```
 
 Or drop the backend from `analysis.analyzers`. Analysis continues with whatever

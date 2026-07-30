@@ -765,7 +765,8 @@ def _finish_locally(
         result.metadata["analyzers_skipped"] = report.analyzers_skipped
         result.add_warning(
             f"Skipped {', '.join(report.analyzers_skipped)} — not installed. "
-            f"Install them with: pip install 'vibewithai[analysis]'"
+            f"They ship with vibewithai, so this environment is incomplete: "
+            f"pip install --force-reinstall vibewithai"
         )
     result.cache_hit = report.cache_hit_rate == 1.0 and report.files_cached > 0
     result.derive_source()

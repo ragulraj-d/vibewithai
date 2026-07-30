@@ -10,6 +10,7 @@ from __future__ import annotations
 import subprocess
 import sys
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -235,3 +236,55 @@ class TestEveryModuleIsImportable:
         for name in self._modules():
             importlib.import_module(name)
         assert set(dir(vibewithai)) == before
+
+
+class TestInstallShape:
+    """What `pip install vibewithai` gets you, pinned.
+
+    The analysis backends moved from an `[analysis]` extra into the base
+    dependencies, because gating them meant the default install produced a tool
+    that ran and found almost nothing. These keep that true, and keep the old
+    extra resolvable for anyone whose CI file or lockfile still names it.
+    """
+
+    def _metadata(self) -> dict[str, Any]:
+        import tomllib
+
+        from tests.conftest import REPO_ROOT
+
+        return tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
+    def test_the_analysis_backends_are_ordinary_dependencies(self):
+        declared = " ".join(self._metadata()["project"]["dependencies"])
+        for backend in ("ruff", "bandit", "radon", "libcst"):
+            assert backend in declared, f"{backend} is not in the base install"
+
+    def test_the_analysis_extra_still_resolves(self):
+        # Removing it outright would break `pip install vibewithai[analysis]`
+        # wherever that string is already written down.
+        extras = self._metadata()["project"]["optional-dependencies"]
+        assert "analysis" in extras
+        assert extras["analysis"] == [], "the extra should add nothing beyond the base install"
+
+    def test_a_default_install_can_actually_analyse(self):
+        # The point of the change: a fresh install finds real problems rather
+        # than reporting that its analyzers are missing.
+        from vibewithai.analysis import available_analyzers
+
+        available = set(available_analyzers())
+        assert {"ruff", "bandit", "radon"} <= available, f"only {sorted(available)} available"
+
+    def test_no_message_sends_anyone_to_the_extra(self):
+        # Advice to `pip install vibewithai[analysis]` now names a command that
+        # changes nothing, which is worse than no advice.
+        import re
+
+        from tests.conftest import SRC_ROOT
+
+        offenders = [
+            f"{path.relative_to(SRC_ROOT)}:{n}"
+            for path in SRC_ROOT.rglob("*.py")
+            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+            if re.search(r"vibewithai\[analysis\]", line)
+        ]
+        assert not offenders, offenders

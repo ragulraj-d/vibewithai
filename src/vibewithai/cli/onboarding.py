@@ -64,7 +64,7 @@ def init() -> None:
     backends = [n for n, ok in data["optional_backends"].items() if ok]
     out.print(
         "  analyzers: "
-        + (", ".join(backends) if backends else "none — pip install 'vibewithai[analysis]'")
+        + (", ".join(backends) if backends else "none — pip install --force-reinstall vibewithai")
     )
 
     try:

@@ -176,10 +176,14 @@ class TestProviderErrors:
 
 
 class TestAnalysisErrors:
-    def test_analyzer_not_available_names_the_extra(self):
+    def test_a_missing_builtin_backend_reads_as_a_broken_environment(self):
+        # The backends ship with the package, so their absence is not a step
+        # the user skipped — telling them to install an extra would send them
+        # to a command that changes nothing.
         error = AnalyzerNotAvailableError("radon")
-        assert "pip install 'vibewithai[analysis]'" in error.remediation
+        assert "force-reinstall" in error.remediation
+        assert "[analysis]" not in error.remediation
         assert error.analyzer == "radon"
 
-    def test_analyzer_not_available_honours_a_custom_extra(self):
+    def test_a_plugin_analyzer_can_still_name_its_own_extra(self):
         assert "vibewithai[extras]" in AnalyzerNotAvailableError("x", extra="extras").remediation

@@ -382,14 +382,32 @@ class AnalysisError(VibeError):
 
 
 class AnalyzerNotAvailableError(AnalysisError):
-    """An optional analyzer backend is not installed."""
+    """An analyzer backend is not installed.
+
+    The built-in backends ship with the package, so their absence means a
+    damaged environment rather than a missing opt-in. A plugin's analyzer can
+    still name its own extra, and then the advice is to install that.
+
+    Args:
+        analyzer: Name of the analyzer.
+        extra: Extra that provides it. ``None`` — the default — means it is one
+            of the built-in backends and should already be present.
+    """
 
     code = "analyzer_not_available"
 
-    def __init__(self, analyzer: str, *, extra: str = "analysis") -> None:
+    def __init__(self, analyzer: str, *, extra: str | None = None) -> None:
+        remediation = (
+            f"Install it with `pip install 'vibewithai[{extra}]'`."
+            if extra
+            else (
+                "It ships with vibewithai, so this environment is incomplete: "
+                "`pip install --force-reinstall vibewithai`."
+            )
+        )
         super().__init__(
             f"Analyzer {analyzer!r} is not installed.",
-            remediation=f"Install it with `pip install 'vibewithai[{extra}]'`.",
+            remediation=remediation,
             context={"analyzer": analyzer, "extra": extra},
         )
         self.analyzer = analyzer

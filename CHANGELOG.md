@@ -7,6 +7,31 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-07-30
+
+### Changed
+
+- **`pip install vibewithai` now installs everything.** Ruff, Bandit, Radon and
+  LibCST moved from the `[analysis]` extra into the base dependencies. Gating
+  them meant the default install produced a tool that ran and found almost
+  nothing — and static analysis is the foundation the whole design rests on, not
+  an add-on. The good first run should not be behind a step most people never
+  take.
+
+  `pip install "vibewithai[analysis]"` still resolves: the extra is kept as an
+  empty alias so existing CI files and lockfiles do not break. It simply installs
+  nothing beyond the base.
+
+  Import cost is unchanged at ~2 ms — none of the backends is imported by
+  `import vibewithai`, so the cost of shipping them is disk space rather than
+  start-up time.
+
+- Messages about a missing analyzer no longer suggest installing an extra, which
+  would now name a command that changes nothing. A missing built-in backend
+  means a damaged environment, and the advice says so. A plugin's analyzer can
+  still name its own extra.
+
+
 ## [1.0.0] — 2026-07-30
 
 First stable release. The public surface is now covered by golden tests, so a

@@ -206,7 +206,9 @@ def _check_analyzers() -> Check:
         ok=not missing,
         detail=", ".join(present) or "none",
         remediation=(
-            f"pip install 'vibewithai[analysis]'  (missing: {', '.join(missing)})"
+            # They are ordinary dependencies now, so absence means a damaged or
+            # partial environment rather than a missing opt-in.
+            f"pip install --force-reinstall vibewithai  (missing: {', '.join(missing)})"
             if missing
             else ""
         ),

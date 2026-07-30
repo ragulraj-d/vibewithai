@@ -99,7 +99,7 @@ result.to_json(indent=2)
 ## In CI
 
 ```yaml
-- run: pip install "vibewithai[analysis]"
+- run: pip install vibewithai
 - run: vibewithai check --fail-on high
   env:
     VIBEWITHAI_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}

@@ -45,8 +45,8 @@ def plain(text: str) -> str:
     Everything a renderer interpolates — finding titles, model summaries,
     remediation hints — is data from outside this module, and square brackets
     are ordinary in all of it. Rich reads them as style tags and silently
-    deletes them, which turned `pip install 'vibewithai[analysis]'` into
-    `pip install 'vibewithai'` — advice that runs and does not work.
+    deletes them, which once turned `pip install 'pkg[extra]'` into
+    `pip install 'pkg'` — advice that runs and does not work.
 
     Args:
         text: Arbitrary text.

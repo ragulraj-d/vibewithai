@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- **Python 3.11+** (3.11, 3.12, 3.13 are tested in CI)
+- **Python 3.11+** (3.11, 3.12, 3.13 and 3.14 are tested in CI)
 - Linux, macOS, or Windows
 
 ## Install
@@ -11,19 +11,20 @@
 pip install vibewithai
 ```
 
-With local static-analysis backends (recommended — these run before any AI call
-and often answer the question without one):
-
-```bash
-pip install "vibewithai[analysis]"     # ruff, bandit, radon, libcst
-```
+That is everything. The static-analysis backends come with it, so the first
+`vibewithai check` finds real problems rather than reporting that its analyzers
+are missing.
 
 Using [uv](https://github.com/astral-sh/uv):
 
 ```bash
-uv pip install "vibewithai[analysis]"
+uv pip install vibewithai
 uv tool install vibewithai              # CLI only, isolated
 ```
+
+> `pip install "vibewithai[analysis]"` still resolves — the extra is kept as an
+> empty alias so existing CI files and lockfiles do not break — but it installs
+> nothing that a plain install does not.
 
 ## Verify
 
@@ -43,17 +44,21 @@ print(vibewithai.__version__)
 
 ## Runtime dependencies
 
-Deliberately small:
-
 | Package | Why |
 |---|---|
 | `httpx` | One HTTP client for all providers, instead of per-vendor SDKs |
 | `platformdirs` | Correct config/cache locations on every OS |
 | `rich` | CLI rendering |
 | `typer` | CLI argument parsing |
+| `ruff` | Fast lint rules, normalised into findings |
+| `bandit` | Security rules |
+| `radon` | Complexity and maintainability metrics |
+| `libcst` | Lossless syntax tree for structural analysis |
 
-None are imported by `import vibewithai` — see
+**None of them is imported by `import vibewithai`** — see
 [architecture](../architecture/overview.md#lazy-imports-at-the-package-root).
+The import stays around 2 ms whether or not an analyzer ever runs, so the cost
+of shipping them is disk space rather than start-up time.
 
 ## Development install
 

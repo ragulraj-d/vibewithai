@@ -53,11 +53,14 @@ SDK with an opinion about how AI should be used on real codebases.
 ## Installation
 
 ```bash
-pip install vibewithai                      # core
-pip install "vibewithai[analysis]"          # + Ruff, Bandit, Radon, LibCST  (recommended)
+pip install vibewithai
 ```
 
-**Requires Python 3.11+.** Tested on 3.11–3.13 across Linux, macOS and Windows.
+That is everything. Ruff, Bandit, Radon and LibCST come with it, so the first
+`vibewithai check` finds real problems rather than reporting that its analyzers
+are missing.
+
+**Requires Python 3.11+.** Tested on 3.11–3.14 across Linux, macOS and Windows.
 
 Runtime dependencies are deliberately minimal: `httpx`, `platformdirs`, `rich`,
 `typer`. No vendor SDKs — all 16 providers are reached over plain HTTP.
@@ -341,7 +344,7 @@ Or run entirely on local models via Ollama.
 ### CI/CD
 
 ```yaml
-- run: pip install "vibewithai[analysis]"
+- run: pip install vibewithai
 - run: vibewithai check --fail-on high --format json > report.json
   env:
     VIBEWITHAI_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -409,7 +412,7 @@ stays free of side effects.
 | Linting | Ruff + Black, clean |
 | Security scan | Bandit, clean |
 | Import time | ~2 ms |
-| Runtime dependencies | 4 |
+| Runtime dependencies | 8 |
 
 ---
 
