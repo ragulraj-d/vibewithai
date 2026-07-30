@@ -74,12 +74,18 @@ class TestImportCost:
             "importlib.import_module('vibewithai')\n"
             "print((time.perf_counter() - start) * 1000)\n"
         )
-        result = _run(code)
-        assert result.returncode == 0, result.stderr
-        elapsed_ms = float(result.stdout.strip())
+        # Best of several runs. A shared CI runner can stall an individual
+        # process for tens of milliseconds through no fault of the code; the
+        # fastest run measures what the import actually costs.
+        timings = []
+        for _ in range(5):
+            result = _run(code)
+            assert result.returncode == 0, result.stderr
+            timings.append(float(result.stdout.strip()))
+        elapsed_ms = min(timings)
         assert (
             elapsed_ms < IMPORT_BUDGET_MS
-        ), f"import took {elapsed_ms:.1f}ms (budget {IMPORT_BUDGET_MS}ms)"
+        ), f"import took {elapsed_ms:.1f}ms (budget {IMPORT_BUDGET_MS}ms), all runs: {timings}"
 
     @pytest.mark.parametrize("module", _FORBIDDEN_EAGER_IMPORTS)
     def test_heavy_modules_are_not_imported_eagerly(self, module):

@@ -147,9 +147,12 @@ class TestScanToAnalysis:
         first = run_analysis(project, config, cache=cache)
         second = run_analysis(project, config, cache=cache)
 
+        # Assert the cache was *used*, not that the second run was faster.
+        # Wall-clock comparison is not a property of the code: on a shared CI
+        # runner the second pass can legitimately be slower.
         assert second.cache_hit_rate == 1.0
+        assert second.files_analyzed == 0
         assert len(second.findings) == len(first.findings)
-        assert second.duration < first.duration
 
     def test_editing_one_file_invalidates_only_that_file(self, config, app_project, tmp_path):
         from vibewithai.core.cache import DiskCache

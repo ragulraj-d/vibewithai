@@ -175,11 +175,25 @@ class TestDiskCache:
         cache.set("k", "v")
         assert not list(cache.directory.glob(".tmp-*"))
 
-    def test_enforces_the_entry_cap_by_evicting_oldest_first(self, tmp_path):
+    def test_enforces_the_entry_cap(self, tmp_path):
+        # Deliberately does not assert *which* entries survive: eviction orders
+        # by mtime, and some filesystems (notably on CI) have one-second mtime
+        # granularity, so the order of writes within a test is not observable.
+        # The enforceable property is the cap itself.
         cache = DiskCache(tmp_path / "c", max_entries=3)
         for i in range(6):
             cache.set(f"key{i}", i)
-            time.sleep(0.01)  # ensure distinct mtimes
+        assert len(cache) <= 3
+
+    def test_eviction_keeps_the_most_recent_entry(self, tmp_path):
+        cache = DiskCache(tmp_path / "c", max_entries=3)
+        for i in range(5):  # exceeds the cap, so eviction has run
+            cache.set(f"old{i}", i)
+        # Sleep past one-second mtime granularity so "newest" is unambiguously
+        # the youngest entry on any filesystem, including CI's.
+        time.sleep(1.05)
+        cache.set("newest", "keep me")
+        assert cache.get("newest") == "keep me"
         assert len(cache) <= 3
 
     def test_no_eviction_when_the_cap_is_disabled(self, tmp_path):
