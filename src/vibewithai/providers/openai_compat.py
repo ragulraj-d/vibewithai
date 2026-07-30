@@ -19,9 +19,10 @@ from vibewithai.exceptions import InvalidResponseError, ProviderError
 from vibewithai.models import TokenUsage
 from vibewithai.providers.base import AuthStyle, Completion, Message, ProviderSpec, Role
 from vibewithai.providers.http import get_client, request_json
+from vibewithai.providers.streaming import StreamChunk, stream_sse_text
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
     from vibewithai.config import ProviderSettings, Secret
 
@@ -189,6 +190,32 @@ class OpenAICompatibleProvider:
             ValidationError: If ``messages`` is empty.
             ProviderError: On any provider failure.
         """
+        body, model = self._build_body(messages, options)
+        payload = request_json(
+            self._client(),
+            "POST",
+            self.spec.chat_path,
+            provider=self.name,
+            json_body=body,
+            headers=self._auth_headers(),
+        )
+        return self._parse_completion(payload, model)
+
+    def _build_body(
+        self, messages: Sequence[Message], options: dict[str, Any]
+    ) -> tuple[dict[str, Any], str]:
+        """Render the request body shared by streaming and non-streaming calls.
+
+        Args:
+            messages: Conversation history, oldest first.
+            options: Per-call overrides.
+
+        Returns:
+            ``(body, model)``.
+
+        Raises:
+            ValidationError: If ``messages`` is empty.
+        """
         if not messages:
             from vibewithai.exceptions import ValidationError
 
@@ -203,16 +230,39 @@ class OpenAICompatibleProvider:
         }
         if options.get("json_mode"):
             body["response_format"] = {"type": "json_object"}
+        return body, model
 
-        payload = request_json(
+    def stream(self, messages: Sequence[Message], **options: Any) -> Iterator[StreamChunk]:
+        """Generate a response incrementally.
+
+        Args:
+            messages: Conversation history, oldest first.
+            **options: As for :meth:`chat`. ``json_mode`` is ignored — a partial
+                JSON object cannot be shown to anyone, so streaming callers get
+                prose.
+
+        Yields:
+            Chunks of new text, in order.
+
+        Raises:
+            ValidationError: If ``messages`` is empty.
+            ProviderError: On any provider failure.
+        """
+        options.pop("json_mode", None)
+        body, model = self._build_body(messages, options)
+        body["stream"] = True
+        # Several OpenAI-compatible backends report usage only when asked.
+        body["stream_options"] = {"include_usage": True}
+
+        yield from stream_sse_text(
             self._client(),
-            "POST",
             self.spec.chat_path,
             provider=self.name,
+            model=model,
             json_body=body,
             headers=self._auth_headers(),
+            extract=_delta_text,
         )
-        return self._parse_completion(payload, model)
 
     def generate(self, prompt: str, **options: Any) -> Completion:
         """Generate a response to a single prompt.
@@ -314,6 +364,31 @@ class OpenAICompatibleProvider:
             usage=_parse_usage(payload.get("usage")),
             finish_reason=first.get("finish_reason"),
         )
+
+
+def _delta_text(frame: dict[str, Any]) -> str | None:
+    """Pull the new text out of one OpenAI-style stream frame.
+
+    Args:
+        frame: A decoded ``data:`` payload.
+
+    Returns:
+        The delta text, or ``None`` for frames that carry only role
+        announcements, finish reasons or usage.
+    """
+    choices = frame.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return None
+    first = choices[0]
+    if not isinstance(first, dict):
+        return None
+    delta = first.get("delta")
+    if not isinstance(delta, dict):
+        # Some backends echo the non-streaming shape in the final frame.
+        message = first.get("message")
+        return str(message.get("content") or "") or None if isinstance(message, dict) else None
+    content = delta.get("content")
+    return str(content) if isinstance(content, str) and content else None
 
 
 def _parse_usage(raw: Any) -> TokenUsage:

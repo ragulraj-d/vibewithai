@@ -21,9 +21,10 @@ from vibewithai.exceptions import InvalidResponseError, ProviderError, Validatio
 from vibewithai.models import TokenUsage
 from vibewithai.providers.base import Completion, Message, ProviderSpec, Role
 from vibewithai.providers.http import get_client, request_json
+from vibewithai.providers.streaming import StreamChunk, stream_sse_text
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
     from vibewithai.config import ProviderSettings, Secret
 
@@ -137,6 +138,32 @@ class AnthropicProvider:
         Raises:
             ValidationError: If no non-system message is present.
         """
+        body, model = self._build_body(messages, options)
+        payload = request_json(
+            get_client(self._base_url, self.settings.timeout),
+            "POST",
+            self.spec.chat_path,
+            provider=self.name,
+            json_body=body,
+            headers=self._headers(),
+        )
+        return self._parse(payload, model)
+
+    def _build_body(
+        self, messages: Sequence[Message], options: dict[str, Any]
+    ) -> tuple[dict[str, Any], str]:
+        """Render the request body shared by streaming and non-streaming calls.
+
+        Args:
+            messages: Conversation history, oldest first.
+            options: Per-call overrides.
+
+        Returns:
+            ``(body, model)``.
+
+        Raises:
+            ValidationError: If no non-system message is present.
+        """
         system_parts = [m.content for m in messages if m.role is Role.SYSTEM]
         turns = [m.to_dict() for m in messages if m.role is not Role.SYSTEM]
         if not turns:
@@ -151,16 +178,34 @@ class AnthropicProvider:
         }
         if system_parts:
             body["system"] = "\n\n".join(system_parts)
+        return body, model
 
-        payload = request_json(
+    def stream(self, messages: Sequence[Message], **options: Any) -> Iterator[StreamChunk]:
+        """Generate a response incrementally.
+
+        Args:
+            messages: Conversation history, oldest first.
+            **options: As for :meth:`chat`.
+
+        Yields:
+            Chunks of new text, in order.
+
+        Raises:
+            ValidationError: If no non-system message is present.
+            ProviderError: On any provider failure.
+        """
+        body, model = self._build_body(messages, options)
+        body["stream"] = True
+
+        yield from stream_sse_text(
             get_client(self._base_url, self.settings.timeout),
-            "POST",
             self.spec.chat_path,
             provider=self.name,
+            model=model,
             json_body=body,
             headers=self._headers(),
+            extract=_delta_text,
         )
-        return self._parse(payload, model)
 
     def generate(self, prompt: str, **options: Any) -> Completion:
         """Generate a response to a single prompt.
@@ -231,3 +276,28 @@ class AnthropicProvider:
             usage=usage,
             finish_reason=payload.get("stop_reason"),
         )
+
+
+def _delta_text(frame: dict[str, Any]) -> str | None:
+    """Pull the new text out of one Anthropic stream frame.
+
+    Args:
+        frame: A decoded ``data:`` payload.
+
+    Returns:
+        The delta text, or ``None`` for the lifecycle frames
+        (``message_start``, ``content_block_stop``, ``message_delta``) that
+        carry no text.
+    """
+    delta = frame.get("delta")
+    if isinstance(delta, dict):
+        text = delta.get("text")
+        if isinstance(text, str) and text:
+            return text
+    # `content_block_start` carries the first fragment of a text block.
+    block = frame.get("content_block")
+    if isinstance(block, dict) and block.get("type") == "text":
+        text = block.get("text")
+        if isinstance(text, str) and text:
+            return text
+    return None

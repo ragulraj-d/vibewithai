@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from types import ModuleType
 
 import pytest
 
@@ -50,6 +51,16 @@ class TestPublicSurface:
 
     def test_dir_matches_all(self):
         assert set(dir(vibewithai)) == set(vibewithai.__all__)
+
+    def test_no_export_resolves_to_a_module(self):
+        # A submodule named after a public function silently shadows it: a
+        # `from .stream import ...` inside the package rebinds `stream` to the
+        # module, and `vibewithai.stream(...)` then fails at the call site
+        # rather than at import.
+        modules = {
+            name for name in vibewithai.__all__ if isinstance(getattr(vibewithai, name), ModuleType)
+        }
+        assert not modules, f"these exports are modules, not values: {sorted(modules)}"
 
     def test_unknown_attributes_raise_attribute_error(self):
         with pytest.raises(AttributeError, match="no attribute"):

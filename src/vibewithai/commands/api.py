@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from vibewithai.commands.streaming import ResultStream
     from vibewithai.config import Config
     from vibewithai.session import ChatSession
 
@@ -51,6 +52,7 @@ __all__ = [
     "refactor",
     "review",
     "security",
+    "stream",
     "test",
 ]
 
@@ -583,6 +585,61 @@ def ask(
         "ask",
         target=target,
         question=question,
+        config=config,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+    )
+
+
+def stream(
+    question: str,
+    *,
+    task: str = "ask",
+    target: Path | str | None = None,
+    config: Config | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
+) -> ResultStream:
+    """Ask a question and receive the answer as it is written.
+
+    The same pipeline as :func:`ask` — scope routing, scanning, analysis,
+    context building, provider failover — differing only in that the answer
+    arrives incrementally. Because a partial JSON object cannot be displayed,
+    a streamed answer is Markdown prose and carries no structured findings; use
+    :func:`ask` or :func:`review` when you need those.
+
+    Args:
+        question: What you want to know.
+        task: Which prose task to run. ``ask``, ``chat`` and ``explain``
+            support streaming; a task that returns findings does not.
+        target: File to focus on.
+        config: Active configuration.
+        provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
+
+    Returns:
+        A :class:`~vibewithai.commands.streaming.ResultStream`: iterate it for the
+        answer, then read ``.result`` for the usual
+        :class:`~vibewithai.models.CommandResult`.
+
+    Raises:
+        ValidationError: If ``task`` cannot stream.
+
+    Example:
+        >>> with vibewithai.stream("What does this project do?") as answer:  # doctest: +SKIP
+        ...     for chunk in answer:
+        ...         print(chunk, end="", flush=True)
+        >>> answer.result.cost_usd                                           # doctest: +SKIP
+    """
+    from vibewithai.commands.streaming import stream_task
+
+    return stream_task(
+        task,
+        question=question,
+        target=target,
         config=config,
         provider=provider,
         model=model,

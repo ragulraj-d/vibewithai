@@ -94,6 +94,20 @@ Rules:
 - Match the surrounding code's style, naming and typing conventions."""
 
 
+#: Schema used when the answer is streamed. JSON cannot be rendered until the
+#: closing brace arrives, which defeats the purpose of streaming, so streamed
+#: answers are Markdown. The trade is explicit: a streamed response carries no
+#: structured findings.
+_PROSE_SCHEMA: Final = """\
+Respond in Markdown. No JSON, no wrapper object, no code fences around the
+whole answer — fenced blocks for actual code are welcome.
+
+Rules:
+- Lead with the answer, then the reasoning. The reader may stop after a line.
+- Cite files and line numbers from the context. Do not invent them.
+- Say plainly when the context is insufficient rather than guessing."""
+
+
 @dataclass(frozen=True, slots=True)
 class TaskSpec:
     """Declarative definition of one engineering task.
@@ -145,13 +159,19 @@ class TaskSpec:
         """Whether this task produces file content rather than findings."""
         return self.capabilities.produces_artifacts
 
-    def build(self, context: str, question: str | None = None) -> tuple[str, str]:
+    def build(
+        self, context: str, question: str | None = None, *, prose: bool = False
+    ) -> tuple[str, str]:
         """Render the system and user messages for this task.
 
         Args:
             context: Rendered code context from
                 :meth:`~vibewithai.context.CodeContext.render`.
             question: The user's own question, for interactive tasks.
+            prose: Ask for Markdown instead of the task's JSON schema. Used when
+                streaming, where a partially received JSON object cannot be
+                shown to anyone. The role and instruction are unchanged, so the
+                answer is the same answer in a different envelope.
 
         Returns:
             ``(system_prompt, user_prompt)``.
@@ -159,7 +179,7 @@ class TaskSpec:
         parts = [context, "", "---", "", self.instruction]
         if question:
             parts.extend(["", f"The developer asks: {question}"])
-        parts.extend(["", self.schema])
+        parts.extend(["", _PROSE_SCHEMA if prose else self.schema])
         return self.role, "\n".join(parts)
 
 

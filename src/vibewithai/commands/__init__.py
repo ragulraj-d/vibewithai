@@ -27,11 +27,14 @@ from vibewithai.commands.api import (
     refactor,
     review,
     security,
+    stream,
     test,
 )
 from vibewithai.commands.engine import execute_task
+from vibewithai.commands.streaming import ResultStream, stream_task
 
 __all__ = [
+    "ResultStream",
     "ask",
     "changelog",
     "chat",
@@ -51,5 +54,7 @@ __all__ = [
     "refactor",
     "review",
     "security",
+    "stream",
+    "stream_task",
     "test",
 ]

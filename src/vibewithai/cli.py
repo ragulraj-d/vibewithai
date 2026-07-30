@@ -258,6 +258,48 @@ def _emit(result: CommandResult, fmt: str, details: bool = False) -> NoReturn:
     raise typer.Exit(code=result.exit_code)
 
 
+def _emit_stream(
+    question: str,
+    *,
+    target: Path | None,
+    config: Config | None,
+    provider: str | None,
+) -> NoReturn:
+    """Print an answer as it is written, then exit with its code.
+
+    Written straight to stdout rather than through rich: the text arrives in
+    fragments that do not respect word boundaries, and a Console would try to
+    wrap each one independently, breaking words mid-token.
+
+    Args:
+        question: What to ask.
+        target: File to focus on.
+        config: Active configuration.
+        provider: Force a specific provider.
+    """
+    from vibewithai.commands import stream as run
+
+    with run(question, target=target, config=config, provider=provider) as answer:
+        for chunk in answer:
+            sys.stdout.write(chunk.text)
+            sys.stdout.flush()
+    sys.stdout.write("\n")
+
+    result = answer.result
+    if result.error:
+        _fail_result(result)
+    raise typer.Exit(code=result.exit_code)
+
+
+def _fail_result(result: CommandResult) -> None:
+    """Print a failed result's error to stderr."""
+    error = result.error or {}
+    err.print(f"[red]Error:[/red] {error.get('message', result.summary)}")
+    remediation = error.get("remediation")
+    if remediation:
+        err.print(f"[dim]{remediation}[/dim]")
+
+
 # --------------------------------------------------------------------------- #
 # Analysis commands
 # --------------------------------------------------------------------------- #
@@ -547,14 +589,21 @@ def generate(
 def ask(
     question: Annotated[str, typer.Argument(help="What you want to know.")],
     target: Annotated[Path | None, typer.Option("--file", help="File to focus on.")] = None,
+    stream: Annotated[
+        bool, typer.Option("--stream", help="Print the answer as it is written.")
+    ] = False,
     project_root: ProjectOpt = None,
     fmt: FormatOpt = "terminal",
     provider: ProviderOpt = None,
 ) -> None:
     """Ask a question about the project."""
+    config = _scope(project_root)
+    if stream:
+        _emit_stream(question, target=target, config=config, provider=provider)
+
     from vibewithai.commands import ask as run
 
-    result = run(question, target=target, config=_scope(project_root), provider=provider)
+    result = run(question, target=target, config=config, provider=provider)
     _emit(result, fmt, details=True)
 
 

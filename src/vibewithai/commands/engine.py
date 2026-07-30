@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Final
 
@@ -38,6 +39,7 @@ from vibewithai.models import (
     SourceLocation,
     Status,
     Suggestion,
+    TokenUsage,
     result_timer,
 )
 from vibewithai.prompts import TaskSpec, task_for
@@ -50,9 +52,10 @@ if TYPE_CHECKING:
     from vibewithai.analysis import AnalysisReport
     from vibewithai.config import Config
     from vibewithai.providers.base import Completion, Provider
+    from vibewithai.providers.streaming import StreamChunk
     from vibewithai.scanner import ProjectInfo
 
-__all__ = ["execute_task"]
+__all__ = ["PreparedPrompt", "build_prompt_for_stream", "execute_task", "finish_stream"]
 
 _log = get_logger(__name__)
 
@@ -359,6 +362,188 @@ def _run_ai_phase(
         # Answering a question or generating a file succeeded if it ran. Scoring
         # it against unrelated lint findings would be meaningless.
         result.status = Status.SUCCESS
+    result.derive_source()
+    return result
+
+
+@dataclass(slots=True)
+class PreparedPrompt:
+    """Everything the streaming path needs after the engine's work is done.
+
+    Carries the rendered prompt out of the pipeline so that streaming can make
+    its own provider call without reimplementing routing, scanning, analysis or
+    context building. Mutable because the provider and model are only known
+    once a provider has been chosen, which happens after this is built.
+
+    Args:
+        spec: The task being run.
+        system: Rendered system prompt.
+        user: Rendered user prompt.
+        config: Active configuration.
+        prompt_text: The full prompt, for estimating input tokens.
+        scoped_project: Whether the project was scanned for this request.
+        provider_name: Provider that served the stream, filled in later.
+        model_name: Model that served the stream, filled in later.
+        usage: Real token usage, when a non-streaming fallback reported it.
+    """
+
+    spec: TaskSpec
+    system: str
+    user: str
+    config: Config
+    prompt_text: str
+    scoped_project: bool
+    provider_name: str = ""
+    model_name: str = ""
+    usage: TokenUsage | None = None
+
+
+def build_prompt_for_stream(
+    name: str,
+    result: CommandResult,
+    *,
+    question: str | None,
+    target: Path | str | None,
+    config: Config | None,
+    extra_context: str | None,
+) -> PreparedPrompt:
+    """Run the pipeline up to the model call and return the rendered prompt.
+
+    Every stage before the provider is the same code the non-streaming path
+    runs: the scope router decides whether the project is needed, and only then
+    is it scanned, analysed and rendered into a context.
+
+    Args:
+        name: Task name.
+        result: Result being assembled, updated with scope and metrics.
+        question: The developer's question.
+        target: File to focus on.
+        config: Active configuration. Loaded if omitted.
+        extra_context: Additional text, such as a stack trace.
+
+    Returns:
+        The prompt, ready to send.
+
+    Raises:
+        ProviderError: If no provider is connected, or offline mode is on.
+        ContextBuildError: If ``target`` is not part of the project.
+    """
+    from vibewithai.config import get_active_config
+    from vibewithai.exceptions import ProviderError
+
+    spec = task_for(name)
+    active = config or get_active_config()
+
+    if active.offline or not _ai_available():
+        reason = "offline mode is enabled" if active.offline else "no AI provider is connected"
+        raise ProviderError(
+            f"Streaming needs an AI provider, but {reason}.",
+            remediation="Run `vibewithai login`, or set an API key such as OPENAI_API_KEY.",
+            context={"offline": active.offline},
+        )
+
+    bus = get_event_bus()
+    decision = _route(spec, question, target, active, diff=False)
+    result.metadata["scope"] = decision.to_dict()
+    bus.emit(
+        EventKind.SCOPE_RESOLVED,
+        name,
+        scope=decision.scope.value,
+        confidence=decision.confidence,
+        reason=decision.reason,
+        tier=decision.tier,
+    )
+
+    if decision.scope is Scope.GENERAL:
+        general = task_for("ask_general")
+        system, user = general.build("", question, prose=True)
+        return PreparedPrompt(
+            spec=general,
+            system=system,
+            user=user,
+            config=active,
+            prompt_text=f"{system}\n{user}",
+            scoped_project=False,
+        )
+
+    project, report, _ = _scan_and_analyse(name, active, target, None)
+    result.metrics.update(project.metrics())
+    result.metrics.update(report.metrics())
+
+    context = _build_context(project, config or active, target, report, question)
+    if extra_context:
+        context.add("Additional context", extra_context)
+    result.metadata["context"] = context.to_dict()
+    bus.emit(
+        EventKind.CONTEXT_BUILT,
+        name,
+        tokens=context.token_estimate,
+        files=len(context.files_included),
+        truncated=context.truncated,
+    )
+
+    system, user = spec.build(context.render(), question, prose=True)
+    return PreparedPrompt(
+        spec=spec,
+        system=system,
+        user=user,
+        config=active,
+        prompt_text=f"{system}\n{user}",
+        scoped_project=True,
+    )
+
+
+def finish_stream(
+    result: CommandResult,
+    chunks: Sequence[StreamChunk],
+    prepared: PreparedPrompt,
+) -> CommandResult:
+    """Complete a streamed result once every chunk has arrived.
+
+    Args:
+        result: The result handed to the caller before the stream began.
+        chunks: Every chunk received, in order.
+        prepared: The prompt that produced them.
+
+    Returns:
+        The same ``result``, now populated. Mutated in place because the caller
+        already holds a reference to it.
+    """
+    from vibewithai.providers.streaming import completion_from_chunks
+
+    completion = completion_from_chunks(
+        chunks,
+        provider=prepared.provider_name,
+        model=prepared.model_name,
+        prompt_text=prepared.prompt_text,
+    )
+    if prepared.usage is not None:
+        # A non-streaming fallback reported real numbers; prefer them to the
+        # estimate, and say so, because a cost derived from a guess is a guess.
+        completion = replace(completion, usage=prepared.usage, finish_reason="stop")
+
+    result.provider = completion.provider
+    result.model = completion.model
+    result.usage = completion.usage
+    result.estimated_cost = _estimate_cost(completion, prepared.config)
+    result.summary = completion.text
+    result.metadata["streamed"] = True
+    result.metadata["chunks"] = len(chunks)
+
+    if completion.finish_reason == "stream":
+        result.metadata["usage_estimated"] = True
+        result.add_warning(
+            "Token counts and cost are estimated: this provider does not "
+            "report usage when streaming."
+        )
+    if not completion.text:
+        result.status = Status.WARNING
+        result.summary = "The stream produced no output."
+        result.confidence = 0.0
+        return result
+
+    result.status = Status.SUCCESS
+    result.confidence = 0.8
     result.derive_source()
     return result
 

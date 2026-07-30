@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from vibewithai.commands.streaming import ResultStream
     from vibewithai.config import Config
 
 __all__ = ["ChatSession", "Turn"]
@@ -288,6 +289,55 @@ class ChatSession:
         if result.status is not Status.ERROR and result.text:
             self._record(message, result)
         return result
+
+    def stream(self, message: str, *, target: Path | str | None = None) -> ResultStream:
+        """Ask a question and receive the answer as it is written.
+
+        Identical to :meth:`ask` in what it sends — the conversation so far is
+        replayed the same way — and differs only in that the answer arrives
+        incrementally. The exchange is recorded once the stream completes, so a
+        stream abandoned halfway is not remembered: a partial answer would
+        mislead every later turn.
+
+        Args:
+            message: The question.
+            target: A file to focus this turn on.
+
+        Returns:
+            A :class:`~vibewithai.commands.streaming.ResultStream`.
+
+        Raises:
+            ValidationError: If ``message`` is empty.
+
+        Example:
+            >>> session = vibewithai.chat()               # doctest: +SKIP
+            >>> with session.stream("Explain auth.py") as answer:  # doctest: +SKIP
+            ...     for chunk in answer:
+            ...         print(chunk, end="")
+        """
+        from vibewithai.commands.streaming import stream_task
+        from vibewithai.exceptions import ValidationError
+
+        if not message or not message.strip():
+            raise ValidationError("message", "must not be empty", value=message)
+
+        history = self._render_history()
+        stream = stream_task(
+            "chat",
+            question=message,
+            target=target if target is not None else self._target,
+            config=self.config,
+            provider=self._provider,
+            model=self._model,
+            extra_context=history or None,
+        )
+        stream.on_complete(lambda result: self._record_if_answered(message, result))
+        return stream
+
+    def _record_if_answered(self, question: str, result: CommandResult) -> None:
+        """Record an exchange, unless the turn produced nothing usable."""
+        if result.status is not Status.ERROR and result.text:
+            self._record(question, result)
 
     def _record(self, question: str, result: CommandResult) -> None:
         """Add an exchange to the history and trim to the budget."""

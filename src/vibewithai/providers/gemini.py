@@ -22,9 +22,10 @@ from vibewithai.exceptions import InvalidResponseError, ProviderError, Validatio
 from vibewithai.models import TokenUsage
 from vibewithai.providers.base import Completion, Message, ProviderSpec, Role
 from vibewithai.providers.http import get_client, request_json
+from vibewithai.providers.streaming import StreamChunk, stream_sse_text
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
     from vibewithai.config import ProviderSettings, Secret
 
@@ -131,6 +132,32 @@ class GeminiProvider:
         Raises:
             ValidationError: If no non-system message is present.
         """
+        body, model = self._build_body(messages, options)
+        payload = request_json(
+            get_client(self._base_url, self.settings.timeout),
+            "POST",
+            self.spec.chat_path.format(model=model),
+            provider=self.name,
+            json_body=body,
+            params=self._params(),
+        )
+        return self._parse(payload, model)
+
+    def _build_body(
+        self, messages: Sequence[Message], options: dict[str, Any]
+    ) -> tuple[dict[str, Any], str]:
+        """Render the request body shared by streaming and non-streaming calls.
+
+        Args:
+            messages: Conversation history, oldest first.
+            options: Per-call overrides.
+
+        Returns:
+            ``(body, model)``.
+
+        Raises:
+            ValidationError: If no non-system message is present.
+        """
         system_parts = [m.content for m in messages if m.role is Role.SYSTEM]
         contents = [
             {"role": _ROLE_MAP[m.role], "parts": [{"text": m.content}]}
@@ -154,16 +181,42 @@ class GeminiProvider:
             body["systemInstruction"] = {"parts": [{"text": "\n\n".join(system_parts)}]}
         if options.get("json_mode"):
             body["generationConfig"]["responseMimeType"] = "application/json"
+        return body, model
 
-        payload = request_json(
-            get_client(self._base_url, self.settings.timeout),
-            "POST",
-            self.spec.chat_path.format(model=model),
-            provider=self.name,
-            json_body=body,
-            params=self._params(),
+    def stream(self, messages: Sequence[Message], **options: Any) -> Iterator[StreamChunk]:
+        """Generate a response incrementally.
+
+        Gemini streams from a different method than it generates from, and
+        defaults to a chunked JSON array rather than SSE. ``alt=sse`` selects
+        the event-stream framing every other provider already uses, so one
+        parser serves all three wire formats.
+
+        Args:
+            messages: Conversation history, oldest first.
+            **options: As for :meth:`chat`. ``json_mode`` is ignored.
+
+        Yields:
+            Chunks of new text, in order.
+
+        Raises:
+            ValidationError: If no non-system message is present.
+            ProviderError: On any provider failure.
+        """
+        options.pop("json_mode", None)
+        body, model = self._build_body(messages, options)
+        path = self.spec.chat_path.format(model=model).replace(
+            ":generateContent", ":streamGenerateContent"
         )
-        return self._parse(payload, model)
+
+        yield from stream_sse_text(
+            get_client(self._base_url, self.settings.timeout),
+            path,
+            provider=self.name,
+            model=model,
+            json_body=body,
+            params={**self._params(), "alt": "sse"},
+            extract=_delta_text,
+        )
 
     def generate(self, prompt: str, **options: Any) -> Completion:
         """Generate a response to a single prompt.
@@ -274,3 +327,33 @@ class GeminiProvider:
             usage=usage,
             finish_reason=first.get("finishReason") if isinstance(first, dict) else None,
         )
+
+
+def _delta_text(frame: dict[str, Any]) -> str | None:
+    """Pull the new text out of one Gemini stream frame.
+
+    Args:
+        frame: A decoded ``data:`` payload.
+
+    Returns:
+        The delta text, or ``None`` for frames carrying only safety ratings or
+        a finish reason.
+    """
+    candidates = frame.get("candidates")
+    if not isinstance(candidates, list) or not candidates:
+        return None
+    first = candidates[0]
+    if not isinstance(first, dict):
+        return None
+    content = first.get("content")
+    if not isinstance(content, dict):
+        return None
+    parts = content.get("parts")
+    if not isinstance(parts, list):
+        return None
+    text = "".join(
+        part["text"]
+        for part in parts
+        if isinstance(part, dict) and isinstance(part.get("text"), str)
+    )
+    return text or None
