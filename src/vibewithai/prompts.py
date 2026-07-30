@@ -386,6 +386,24 @@ TASKS: Final[dict[str, TaskSpec]] = {
         temperature=0.2,
     ),
     # -- conversational -------------------------------------------------------- #
+    "ask_general": TaskSpec(
+        name="ask_general",
+        capabilities=CONVERSATIONAL,
+        scope_policy=ScopePolicy.ALWAYS_GENERAL,
+        summary="Answer a question that does not concern the project",
+        instruction=(
+            "Answer the developer's question directly and accurately. Be "
+            "concise and concrete. If the question is ambiguous, say what you "
+            "assumed. If you are not confident, say so rather than guessing."
+        ),
+        schema=(
+            "Respond with JSON only, no prose and no code fences:\n\n"
+            '{\n  "summary": "your complete answer, in Markdown"\n}\n\n'
+            "Put the entire answer in `summary`. Do not add other keys."
+        ),
+        temperature=0.3,
+        max_output_tokens=2000,
+    ),
     "ask": TaskSpec(
         name="ask",
         capabilities=CONVERSATIONAL,

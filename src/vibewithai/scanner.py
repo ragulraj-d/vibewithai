@@ -45,6 +45,7 @@ __all__ = [
     "ModuleInfo",
     "ProjectInfo",
     "scan_project",
+    "symbol_index",
 ]
 
 _log = get_logger(__name__)
@@ -923,3 +924,94 @@ def _dotted_name(module_path: str) -> str:
     if parts and parts[0] == "src":
         parts.pop(0)
     return ".".join(parts)
+
+
+def fingerprint(root: Path | str | None = None, *, config: Config | None = None) -> str:
+    """Return a cheap identity for the project's current state.
+
+    Built from paths, sizes and modification times — no file is read and no
+    source is parsed. That makes it roughly an order of magnitude cheaper than a
+    scan, which is what allows a cached artefact to be reused without first
+    doing the work the cache was meant to avoid.
+
+    It is deliberately weaker than :attr:`ProjectInfo.digest`: an edit that
+    preserves both size and mtime goes unnoticed. That is an acceptable trade
+    for a routing hint, and unacceptable for analysis results, which is why
+    analysis keys on content digests instead.
+
+    Args:
+        root: Project root. Defaults to the configured root.
+        config: Active configuration.
+
+    Returns:
+        A hex digest of the project's file metadata.
+    """
+    from vibewithai.config import get_active_config
+
+    active = config or get_active_config()
+    base = Path(root).expanduser().resolve() if root is not None else active.project_root
+    exclude = tuple(active.analysis.exclude)
+
+    hasher = hashlib.blake2b(digest_size=16)
+    paths, _ = _collect_files(base, exclude, active.analysis.max_files, follow_symlinks=False)
+    for path in paths:
+        try:
+            stat = path.stat()
+        except OSError:  # pragma: no cover - file vanished mid-walk
+            continue
+        hasher.update(f"{path}:{stat.st_size}:{stat.st_mtime_ns}\x00".encode())
+    return hasher.hexdigest()
+
+
+def symbol_index(
+    root: Path | str | None = None,
+    *,
+    config: Config | None = None,
+) -> frozenset[str]:
+    """Return the project's module, class and function names.
+
+    Answers "does this question name something that exists here?" for the scope
+    router, and gives the context builder a cheap relevance signal.
+
+    Cached against :func:`fingerprint` rather than against the project digest,
+    so a warm call never scans. Keying on the digest would require a scan to
+    compute the key — the cache would cost exactly what it was meant to save.
+
+    Args:
+        root: Project root. Defaults to the configured root.
+        config: Active configuration.
+
+    Returns:
+        Every top-level symbol name in the project, plus module stems and
+        package names.
+
+    Example:
+        >>> "scan_project" in symbol_index(".")   # doctest: +SKIP
+        True
+    """
+    from vibewithai.config import get_active_config
+
+    active = config or get_active_config()
+    store = None
+    key = ""
+
+    if active.cache.enabled:
+        from vibewithai.config import cache_dir
+        from vibewithai.core.cache import DiskCache, cache_key
+
+        store = DiskCache(active.cache.directory or cache_dir(), default_ttl=active.cache.ttl)
+        key = cache_key(fingerprint(root, config=active), namespace="symbols")
+        cached = store.get(key)
+        if isinstance(cached, list):
+            return frozenset(str(name) for name in cached)
+
+    project = scan_project(root, config=active)
+    names: set[str] = set(project.packages)
+    for module in project.modules:
+        names.add(Path(module.path).stem)
+        names.update(c.name for c in module.classes)
+        names.update(f.name for f in module.functions)
+
+    if store is not None:
+        store.set(key, sorted(names))
+    return frozenset(names)

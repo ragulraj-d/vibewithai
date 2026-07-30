@@ -26,6 +26,7 @@ import re
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Final
 
+from vibewithai.capabilities import ScopePolicy
 from vibewithai.core.cache import Cache, NullCache, cache_key
 from vibewithai.core.logging import get_logger, log_context
 from vibewithai.exceptions import ContextBuildError, VibeError
@@ -39,6 +40,7 @@ from vibewithai.models import (
     result_timer,
 )
 from vibewithai.prompts import TaskSpec, task_for
+from vibewithai.routing import Scope, ScopeDecision
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -59,6 +61,10 @@ _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 
 #: Cap on artifacts accepted from one response, to bound memory and blast radius.
 _MAX_ARTIFACTS: Final = 25
+
+#: Routing confidence below which the symbol index is worth consulting. Above
+#: it, the lexical tier was decisive and the extra lookup would be pure cost.
+_SYMBOL_LOOKUP_THRESHOLD: Final = 0.7
 
 
 def execute_task(
@@ -135,6 +141,14 @@ def _run(
     spec = task_for(name)
     active = config or get_active_config()
     result = CommandResult(command=name)
+
+    # Decide what this request needs to see, before doing any of it. A general
+    # question must not pay for a scan it will never use.
+    decision = _route(spec, question, target, active, diff=paths is not None)
+    result.metadata["scope"] = decision.to_dict()
+
+    if decision.scope is Scope.GENERAL:
+        return _run_general(spec, question, active, provider, result)
 
     project = scan_project(config=active, paths=paths)
     # Validate the target before doing any work. Silently widening the scope to
@@ -228,6 +242,89 @@ def _estimate_cost(completion: Completion, config: Config) -> Decimal | None:
                     ),
                 )
     return estimate_cost(completion.model, completion.usage, overrides)
+
+
+def _route(
+    spec: TaskSpec,
+    question: str | None,
+    target: Path | str | None,
+    config: Config,
+    *,
+    diff: bool,
+) -> ScopeDecision:
+    """Resolve the request's scope, consulting the symbol index only if needed.
+
+    The symbol index costs a scan on a cold cache, so it is fetched only when
+    the lexical tier was inconclusive — never on the fast path.
+    """
+    from vibewithai.routing import route
+
+    decision = route(question, task=spec, target=target, diff=diff)
+    if (
+        decision.confidence >= _SYMBOL_LOOKUP_THRESHOLD
+        or spec.scope_policy is not ScopePolicy.INFERRED
+    ):
+        return decision
+
+    from vibewithai.scanner import symbol_index
+
+    try:
+        symbols = symbol_index(config=config)
+    except VibeError:  # pragma: no cover - an unreadable project is not fatal here
+        return decision
+    return route(question, task=spec, target=target, diff=diff, symbols=symbols)
+
+
+def _run_general(
+    spec: TaskSpec,
+    question: str | None,
+    config: Config,
+    provider: str | None,
+    result: CommandResult,
+) -> CommandResult:
+    """Answer a question that needs no project context.
+
+    Reuses the same invocation, caching, retry and failover path as every other
+    command — only Scan, Analysis and Context Building are skipped, because
+    there is nothing for them to do.
+    """
+    if not _ai_available() or config.offline:
+        result.status = Status.ERROR
+        reason = "offline mode is enabled" if config.offline else "no AI provider is connected"
+        result.summary = f"This question needs an AI provider, but {reason}."
+        result.error = {
+            "code": "no_provider_for_general_question",
+            "message": result.summary,
+            "remediation": (
+                "Run `vibewithai login`, or set an API key such as "
+                "OPENAI_API_KEY. Local static analysis cannot answer a "
+                "general question."
+            ),
+            "context": {"offline": config.offline},
+        }
+        return result
+
+    general = task_for("ask_general")
+    cache = _build_cache(config)
+    completion = _invoke(general, "", question, config, cache, provider)
+
+    result.provider = completion.provider
+    result.model = completion.model
+    result.usage = completion.usage
+    result.cache_hit = completion.finish_reason == "cached"
+    result.estimated_cost = _estimate_cost(completion, config)
+
+    payload = _parse_response(completion.text)
+    result.summary = (
+        str(payload.get("summary", "")).strip() if payload else completion.text.strip()[:4000]
+    )
+    if not payload:
+        result.metadata["unstructured"] = True
+    result.status = Status.SUCCESS
+    result.confidence = 0.8
+    result.derive_source()
+    _log.info("answered without project context", extra={"task": spec.name})
+    return result
 
 
 def _ai_available() -> bool:
