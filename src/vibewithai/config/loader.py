@@ -83,6 +83,7 @@ _ENV_MAP: Final[dict[str, str]] = {
     "FAILURE_THRESHOLD": "auth.failure_threshold",
     "COOLDOWN": "auth.cooldown",
     "ANALYZERS": "analysis.analyzers",
+    "DISABLE_ANALYZERS": "analysis.disable",
     "EXCLUDE": "analysis.exclude",
     "MAX_FILE_SIZE": "analysis.max_file_size",
     "MAX_FILES": "analysis.max_files",
@@ -408,6 +409,7 @@ def _build_config(merged: Mapping[str, Any], sources: tuple[Path, ...]) -> Confi
                 "analysis.analyzers",
                 analysis_raw.get("analyzers", ("ast", "ruff", "bandit", "radon")),
             ),
+            disable=_as_tuple("analysis.disable", analysis_raw.get("disable", ())),
             exclude=_as_tuple(
                 "analysis.exclude", analysis_raw.get("exclude", AnalysisSettings().exclude)
             ),

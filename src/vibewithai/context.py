@@ -62,6 +62,33 @@ _MAX_FINDINGS: Final = 25
 #: dilute the target rather than explain it.
 _MAX_LOCAL_IMPORTS: Final = 4
 
+#: Modules considered for a project-wide overview, before the budget truncates.
+_OVERVIEW_MODULE_LIMIT: Final = 40
+
+#: Share of the budget the structural overview may consume.
+_OVERVIEW_SHARE: Final = 0.4
+
+#: Relevance weights for :func:`_relevance`, in descending order of how
+#: specifically each signal identifies what a module is *for*.
+#:
+#: A filename is a near-statement of purpose: a question about "auth" that finds
+#: ``auth.py`` has almost certainly found its answer. A symbol match is weaker,
+#: because one name among forty says less. A package match is weakest — every
+#: module under ``api/`` shares it — but still beats nothing.
+_NAME_EXACT: Final = 4.0
+_NAME_PARTIAL: Final = 2.5
+_SYMBOL_MATCH: Final = 1.5
+_PACKAGE_MATCH: Final = 0.75
+
+#: Bonus for a module that already has a finding matching the question. Weak on
+#: purpose: it breaks ties between equally relevant modules rather than pulling
+#: an irrelevant one forward because a linter happened to complain about it.
+_FINDING_MATCH: Final = 0.5
+
+#: Shortest identifier fragment allowed to match. Below this, `id` and `db`
+#: would match half a codebase and relevance would mean nothing.
+_MIN_STEM: Final = 4
+
 
 @dataclass(slots=True)
 class CodeContext:
@@ -163,8 +190,8 @@ def build_context(
     context.add("Project", _project_summary(project))
 
     if target is None:
-        _add_project_overview(context, project, limit)
         context.findings = _select_findings(findings, None, question)
+        _add_project_overview(context, project, limit, question, findings)
         _add_findings(context, context.findings)
         return context
 
@@ -185,7 +212,7 @@ def build_context(
 
     remaining = limit - context.token_estimate
     if remaining > 0:
-        context.truncated = _add_related(context, project, module, remaining)
+        context.truncated = _add_related(context, project, module, remaining, question)
 
     _log.debug(
         "context assembled",
@@ -387,7 +414,11 @@ def _add_findings(context: CodeContext, findings: Sequence[Finding]) -> None:
 
 
 def _add_related(
-    context: CodeContext, project: ProjectInfo, module: ModuleInfo, budget: int
+    context: CodeContext,
+    project: ProjectInfo,
+    module: ModuleInfo,
+    budget: int,
+    question: str | None = None,
 ) -> bool:
     """Add collaborators in relevance order until the budget is spent.
 
@@ -396,6 +427,7 @@ def _add_related(
         project: The scanned project.
         module: The target module.
         budget: Tokens still available.
+        question: The developer's question, used to order collaborators.
 
     Returns:
         ``True`` if candidates remained when the budget ran out.
@@ -403,7 +435,7 @@ def _add_related(
     spent = 0
     seen = {module.path}
 
-    for label, candidate in _ranked_related(project, module):
+    for label, candidate in _ranked_related(project, module, question):
         if candidate.path in seen:
             continue
         body = _skeleton(candidate)
@@ -420,16 +452,26 @@ def _add_related(
     return False
 
 
-def _ranked_related(project: ProjectInfo, module: ModuleInfo) -> list[tuple[str, ModuleInfo]]:
+def _ranked_related(
+    project: ProjectInfo, module: ModuleInfo, question: str | None = None
+) -> list[tuple[str, ModuleInfo]]:
     """Rank modules related to ``module``, most relevant first.
+
+    Structural relationship decides the order: a test, then dependencies, then
+    dependents. A question only reorders *within* those groups — a collaborator
+    that the question names should come before one it does not, but no amount of
+    keyword overlap makes an unrelated module more useful than the target's own
+    test.
 
     Args:
         project: The scanned project.
         module: Target module.
+        question: The developer's question, if any.
 
     Returns:
         ``(label, module)`` pairs, ordered by usefulness to a reviewer.
     """
+    terms = _keywords(question)
     ranked: list[tuple[str, ModuleInfo]] = []
 
     test = _matching_test(project, module)
@@ -437,8 +479,16 @@ def _ranked_related(project: ProjectInfo, module: ModuleInfo) -> list[tuple[str,
         # A test is the clearest statement of intended behaviour available.
         ranked.append(("Test for this file", test))
 
-    ranked.extend(("Imported by this file", dep) for dep in _local_imports(project, module))
-    ranked.extend(("Imports this file", user) for user in project.importers_of(module.path)[:4])
+    def by_relevance(candidates: list[ModuleInfo]) -> list[ModuleInfo]:
+        return sorted(candidates, key=lambda m: -_relevance(m, terms))
+
+    ranked.extend(
+        ("Imported by this file", dep) for dep in by_relevance(_local_imports(project, module))
+    )
+    ranked.extend(
+        ("Imports this file", user)
+        for user in by_relevance(list(project.importers_of(module.path)))[:4]
+    )
     return ranked
 
 
@@ -487,23 +537,130 @@ def _matching_test(project: ProjectInfo, module: ModuleInfo) -> ModuleInfo | Non
     return None
 
 
-def _add_project_overview(context: CodeContext, project: ProjectInfo, budget: int) -> None:
+def _relevance(module: ModuleInfo, terms: frozenset[str]) -> float:
+    """Score how well a module answers a question, before size is considered.
+
+    Weights reflect how specific each signal is. A term appearing in a module's
+    filename is close to a statement of what the module is; the same term
+    appearing in one of forty symbol names is weaker evidence, and a directory
+    match is weaker still because a package name is shared by everything under
+    it.
+
+    Args:
+        module: Candidate module.
+        terms: Query terms from :func:`_keywords`.
+
+    Returns:
+        A non-negative score. ``0.0`` when there is no question, which leaves
+        the caller's size ordering untouched.
+    """
+    if not terms:
+        return 0.0
+
+    path = module.path.lower()
+    stem = Path(path).stem
+    parents = {part for part in Path(path).parent.parts if part not in {".", ""}}
+    symbols = {s.lower() for s in _symbol_names(module)}
+
+    score = 0.0
+    for term in terms:
+        if term == stem:
+            score += _NAME_EXACT
+        elif _related(term, stem):
+            score += _NAME_PARTIAL
+        if any(_related(term, symbol) for symbol in symbols):
+            score += _SYMBOL_MATCH
+        if any(_related(term, parent) for parent in parents):
+            score += _PACKAGE_MATCH
+    return score
+
+
+def _related(term: str, name: str) -> bool:
+    """Return whether a query term and an identifier refer to the same thing.
+
+    Containment has to work both ways. Developers ask about "authentication"
+    and the file is ``auth.py``; they ask about "auth" and the class is
+    ``TokenAuthenticator``. Checking only one direction misses half of the
+    matches that matter, and the half it misses is the common one — questions
+    use full words, code uses abbreviations.
+
+    The shorter side must be at least :data:`_MIN_STEM` characters, or ``id``
+    and ``db`` would match most of a codebase.
+
+    Args:
+        term: A query term.
+        name: A module stem, symbol name or package name, lowercased.
+
+    Returns:
+        Whether one contains the other.
+    """
+    if not name:
+        return False
+    shorter, longer = (term, name) if len(term) <= len(name) else (name, term)
+    return len(shorter) >= _MIN_STEM and shorter in longer
+
+
+def _symbol_names(module: ModuleInfo) -> list[str]:
+    """Return every class and function name declared in ``module``."""
+    return [c.name for c in module.classes] + [f.name for f in module.functions]
+
+
+def _ranked_modules(
+    project: ProjectInfo, question: str | None, findings: Sequence[Finding]
+) -> list[ModuleInfo]:
+    """Order modules by how likely they are to answer ``question``.
+
+    Without a question, size is the only signal available and the largest
+    modules lead — they carry the most behaviour. With one, relevance decides
+    and size becomes the tiebreaker. This matters more than any other ranking
+    in the SDK: for a project-wide question it is the whole of what the model
+    gets to see, and a budget spent on the forty biggest files is a budget
+    spent on the wrong files.
+
+    Args:
+        project: The scanned project.
+        question: The developer's question, if any.
+        findings: Static-analysis findings, used to favour modules the question
+            is about *and* that already have known problems.
+
+    Returns:
+        Modules, most relevant first.
+    """
+    terms = _keywords(question)
+    flagged: set[str] = {f.location.path for f in findings if f.location and _overlap(f, terms) > 0}
+
+    def key(module: ModuleInfo) -> tuple[float, int]:
+        score = _relevance(module, terms)
+        if module.path in flagged:
+            score += _FINDING_MATCH
+        return (-score, -module.symbol_count)
+
+    return sorted(project.source_modules, key=key)
+
+
+def _add_project_overview(
+    context: CodeContext,
+    project: ProjectInfo,
+    budget: int,
+    question: str | None = None,
+    findings: Sequence[Finding] = (),
+) -> None:
     """Add a project-wide structural overview for requests with no target file.
 
     Args:
         context: Context being assembled.
         project: The scanned project.
         budget: Token budget for the overview.
+        question: The developer's question, used to rank which modules appear.
+        findings: Static-analysis findings, used as a secondary ranking signal.
     """
     entries: list[str] = []
-    # Largest modules first: they carry the most behaviour and are what a
-    # question about "the project" is usually really about.
-    for module in sorted(project.source_modules, key=lambda m: -m.symbol_count)[:40]:
-        symbols = [c.name for c in module.classes] + [f.name for f in module.functions]
+    for module in _ranked_modules(project, question, findings)[:_OVERVIEW_MODULE_LIMIT]:
+        symbols = _symbol_names(module)
         if not symbols:
             continue
         entries.append(f"- `{module.path}` ({module.lines} lines): {', '.join(symbols[:8])}")
-        if estimate_tokens("\n".join(entries)) > budget * 0.4:
+        if estimate_tokens("\n".join(entries)) > budget * _OVERVIEW_SHARE:
             context.truncated = True
             break
     if entries:

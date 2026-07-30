@@ -243,7 +243,12 @@ class AnalysisSettings:
     """Static-analysis and scanner behaviour.
 
     Args:
-        analyzers: Backends to run before consulting an AI provider.
+        analyzers: Built-in backends to run before consulting an AI provider.
+            Analyzers contributed by plugins are not listed here: installing one
+            is already an explicit choice, so they run unless named in
+            ``disable``.
+        disable: Analyzer names to skip, whether built in or from a plugin. The
+            only way to turn off a plugin analyzer short of uninstalling it.
         exclude: Glob patterns and directory names to skip while scanning.
         max_file_size: Files larger than this (bytes) are skipped as generated.
         max_files: Upper bound on files scanned per run.
@@ -254,6 +259,7 @@ class AnalysisSettings:
     """
 
     analyzers: tuple[str, ...] = ("ast", "ruff", "bandit", "radon")
+    disable: tuple[str, ...] = ()
     exclude: tuple[str, ...] = DEFAULT_EXCLUDES
     max_file_size: int = 512_000
     max_files: int = 5_000

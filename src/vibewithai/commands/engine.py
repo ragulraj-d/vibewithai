@@ -25,6 +25,7 @@ import json
 import re
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
 from vibewithai.capabilities import ScopePolicy
@@ -46,7 +47,7 @@ from vibewithai.prompts import TaskSpec, task_for
 from vibewithai.routing import Scope, ScopeDecision
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from vibewithai.analysis import AnalysisReport
@@ -354,7 +355,15 @@ def _run_ai_phase(
         result.metadata["unstructured"] = True
         return result
 
-    _apply_payload(result, payload, spec, target, config, apply=apply)
+    _apply_payload(
+        result,
+        payload,
+        spec,
+        target,
+        config,
+        apply=apply,
+        line_limits={m.path: m.lines for m in project.modules},
+    )
     if spec.capabilities.produces_verdict:
         result.derive_status(blocking=config.analysis.blocking_severity)
         result.derive_score()
@@ -929,6 +938,7 @@ def _apply_payload(
     config: Config,
     *,
     apply: bool,
+    line_limits: Mapping[str, int] = MappingProxyType({}),
 ) -> None:
     """Merge a parsed model response into the result.
 
@@ -939,21 +949,33 @@ def _apply_payload(
         target: Target file, used to attribute findings without a path.
         config: Active configuration.
         apply: Whether artifacts may be written to disk.
+        line_limits: Line counts per scanned file, used to reject line numbers
+            the file cannot have. Empty means no checking.
     """
     summary = payload.get("summary")
     if isinstance(summary, str) and summary.strip():
         result.summary = summary.strip()
 
     target_path = str(target) if target else None
-    for raw in _as_list(payload.get("findings")):
-        finding = _finding_from(raw, target_path, result.provider)
-        if finding is not None:
-            result.add_finding(finding)
+    rejected = 0
 
-    for raw in _as_list(payload.get("suggestions")):
+    raw_findings = _as_list(payload.get("findings"))
+    for raw in raw_findings:
+        finding = _finding_from(raw, target_path, result.provider)
+        if finding is None:
+            rejected += 1
+            continue
+        result.add_finding(_verify_location(finding, line_limits))
+
+    raw_suggestions = _as_list(payload.get("suggestions"))
+    for raw in raw_suggestions:
         suggestion = _suggestion_from(raw)
-        if suggestion is not None:
-            result.add_suggestion(suggestion)
+        if suggestion is None:
+            rejected += 1
+            continue
+        result.add_suggestion(suggestion)
+
+    _report_rejects(result, rejected, len(raw_findings) + len(raw_suggestions))
 
     notes = _as_list(payload.get("notes"))
     if notes:
@@ -965,6 +987,73 @@ def _apply_payload(
     ai_findings = [f for f in result.findings if f.source.startswith("ai:")]
     if ai_findings:
         result.confidence = round(sum(f.confidence for f in ai_findings) / len(ai_findings), 3)
+
+
+def _verify_location(finding: Finding, line_limits: Mapping[str, int]) -> Finding:
+    """Drop a line number the file cannot possibly have.
+
+    Models invent line numbers, and a finding pointing at line 4,000 of a
+    200-line file is worse than one with no line at all: the developer follows
+    it, finds nothing, and stops trusting every other finding in the report. The
+    finding's text is usually still correct, so the claim is kept and only the
+    unsupportable part is removed.
+
+    Args:
+        finding: The finding to check.
+        line_limits: Line counts for files that were scanned. A file absent from
+            the mapping is not checked — an unknown length is not a short one.
+
+    Returns:
+        The finding, with an impossible line cleared and the fact recorded.
+    """
+    location = finding.location
+    if location is None or location.line is None:
+        return finding
+    limit = line_limits.get(location.path)
+    if limit is None or location.line <= limit:
+        return finding
+
+    _log.debug(
+        "dropping an out-of-range line number",
+        extra={"path": location.path, "line": location.line, "lines": limit},
+    )
+    return replace(
+        finding,
+        location=replace(location, line=None),
+        tags=(*finding.tags, "line-unverified"),
+    )
+
+
+def _report_rejects(result: CommandResult, rejected: int, total: int) -> None:
+    """Record items that could not be read from the response.
+
+    Dropping malformed entries is right — one bad item should not discard the
+    rest — but doing it silently is not. A developer comparing "the model found
+    nine problems" against six in the report deserves to know where the other
+    three went.
+
+    Args:
+        result: Result being assembled.
+        rejected: How many items could not be built.
+        total: How many were offered.
+    """
+    if not rejected:
+        return
+    result.metadata["response_rejected"] = rejected
+    _log.warning(
+        "discarded malformed items from the model response",
+        extra={"rejected": rejected, "total": total},
+    )
+    if rejected >= total:
+        result.add_warning(
+            "The model's response could not be read: every item it returned was "
+            "malformed. Re-running, or using a stronger model, usually fixes this."
+        )
+    elif rejected * 2 >= total:
+        result.add_warning(
+            f"{rejected} of {total} items in the model's response were malformed "
+            f"and were discarded."
+        )
 
 
 def _collect_artifacts(

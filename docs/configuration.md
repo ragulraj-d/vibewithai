@@ -72,7 +72,8 @@ failure_threshold  = 3           # consecutive failures before a provider is ski
 cooldown           = 60.0        # seconds it stays out before a probe is allowed
 
 [analysis]
-analyzers         = ["ast", "ruff", "bandit", "radon"]
+analyzers         = ["ast", "ruff", "bandit", "radon"]  # built-ins to run
+disable           = []           # silence any analyzer, built-in or plugin
 exclude           = [".git", "__pycache__", ".venv", "node_modules", "*_pb2.py"]
 max_file_size     = 512000
 max_files         = 5000
@@ -104,6 +105,20 @@ blocking_severity = "high"
 A bare `pyproject.toml` with no `[tool.vibewithai]` table is ignored, so it never
 shadows a dedicated `vibewithai.toml`.
 
+## Analyzers and plugins
+
+`analyzers` lists the **built-in** backends to run. Analyzers contributed by
+plugins are not listed there: installing a plugin is already an explicit choice,
+so they run by default. Either kind is silenced through `disable`:
+
+```toml
+[analysis]
+disable = ["radon", "acme-typecheck"]
+```
+
+Plugins are discovered on the first analysis of a process, never at import —
+`import vibewithai` stays free of side effects.
+
 ## Environment variables
 
 | Variable | Maps to |
@@ -129,6 +144,7 @@ shadows a dedicated `vibewithai.toml`.
 | `VIBEWITHAI_FAILURE_THRESHOLD` | failures before a provider is skipped |
 | `VIBEWITHAI_COOLDOWN` | seconds a failing provider stays out |
 | `VIBEWITHAI_ANALYZERS` / `_EXCLUDE` | comma-separated lists |
+| `VIBEWITHAI_DISABLE_ANALYZERS` | analyzers to skip, comma-separated |
 | `VIBEWITHAI_MAX_FILE_SIZE` / `_MAX_FILES` / `_WORKERS` | analysis |
 | `VIBEWITHAI_BLOCKING_SEVERITY` | failure threshold |
 

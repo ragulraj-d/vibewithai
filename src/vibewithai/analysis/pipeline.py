@@ -16,6 +16,7 @@ that genuinely need reasoning.
 
 from __future__ import annotations
 
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -114,6 +115,74 @@ def _default_analyzers() -> None:
 
 _default_analyzers()
 
+#: Names registered by :func:`_default_analyzers`. Anything else in the registry
+#: arrived from a plugin or a direct :func:`register_analyzer` call, and is
+#: treated as opt-out rather than opt-in — see :func:`_wanted`.
+#:
+#: Derived from every *registered* analyzer, not every available one: on a
+#: machine without bandit installed, an availability-filtered set would omit it,
+#: and `_wanted` would then mistake a built-in for a plugin and run it
+#: unconditionally.
+_BUILTIN_ANALYZERS: Final[frozenset[str]] = frozenset(a.name for a in all_analyzers())
+
+#: Guards one-time plugin discovery. Entry-point scanning costs a few
+#: milliseconds and must not happen at import, but must happen before the first
+#: analysis or a plugin analyzer would never run.
+_plugins_loaded = False
+_plugin_lock = threading.Lock()
+
+
+def _load_plugins() -> None:
+    """Discover plugin analyzers once, on the first analysis of the process.
+
+    Not done at import: :mod:`vibewithai` promises a fast, side-effect-free
+    import, and scanning entry points is neither. Not left to the caller
+    either — an installed plugin that silently does nothing until someone
+    remembers to call :func:`~vibewithai.plugins.discover_plugins` is a plugin
+    system in name only.
+    """
+    global _plugins_loaded  # noqa: PLW0603 - one-time process-wide initialisation
+    # The lock is taken unconditionally rather than double-checked. It is
+    # uncontended after the first call and costs nanoseconds against an analysis
+    # run measured in milliseconds, and the guarded version reads as dead code
+    # to a type checker that cannot see the racing thread.
+    with _plugin_lock:
+        if _plugins_loaded:
+            return
+        _plugins_loaded = True
+        from vibewithai.plugins import discover_plugins
+
+        loaded = discover_plugins()
+        if loaded:
+            _log.info("loaded analysis plugins", extra={"plugins": ", ".join(loaded)})
+
+
+def _wanted(name: str, requested: set[str], disabled: set[str], *, explicit: bool) -> bool:
+    """Decide whether an analyzer should run.
+
+    Built-in analyzers are opt-in through ``analysis.analyzers``, which has a
+    sensible default. A plugin analyzer is opt-*out*: installing it and letting
+    it register was already the explicit act, and requiring the name to be
+    repeated in config is a step everyone forgets. Either kind is silenced by
+    ``analysis.disable``.
+
+    Args:
+        name: Analyzer name.
+        requested: Names the configuration asked for, plus the safety checks.
+        disabled: Names the configuration asked to skip.
+        explicit: Whether the caller passed an analyzer list directly, in which
+            case it is honoured exactly — a caller naming three analyzers means
+            three, not three plus whatever is installed.
+
+    Returns:
+        Whether to run it.
+    """
+    if name in disabled:
+        return False
+    if name in requested:
+        return True
+    return not explicit and name not in _BUILTIN_ANALYZERS
+
 
 def run_analysis(  # noqa: PLR0915 - cache-aware analyzer orchestration is intentionally linear.
     project: ProjectInfo,
@@ -142,16 +211,19 @@ def run_analysis(  # noqa: PLR0915 - cache-aware analyzer orchestration is inten
     """
     started = time.perf_counter()
     store: Cache = cache if cache is not None else NullCache()
+    _load_plugins()
+
     requested = {n.strip().lower() for n in (analyzers or config.analysis.analyzers)}
     # `secrets` and `structure` are safety checks, not opt-in style preferences:
     # silently omitting them because a config lists only linters would be wrong.
     requested |= {"secrets", "structure"}
+    disabled = {n.strip().lower() for n in config.analysis.disable}
 
     report = AnalysisReport()
     selected: list[Analyzer] = []
 
     for analyzer in all_analyzers():
-        if analyzer.name not in requested:
+        if not _wanted(analyzer.name, requested, disabled, explicit=analyzers is not None):
             continue
         if not analyzer.available():
             report.analyzers_skipped.append(analyzer.name)
