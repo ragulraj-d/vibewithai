@@ -255,9 +255,13 @@ def redact_value(key: str, value: Any) -> Any:
 class RedactingFilter(logging.Filter):
     """Logging filter that scrubs credentials from messages and extra fields.
 
-    Installed automatically by :func:`configure_logging`. Applied as a *filter*
-    rather than inside a formatter so that every handler — including ones the
-    host application adds — benefits from it.
+    Attached by :func:`get_logger` to every logger this library creates, so a
+    record is scrubbed inside ``Logger.handle`` — before it propagates to any
+    handler at all. Attaching it only to our own handler would have protected
+    only our own output: a host application that configures its own logging,
+    which most do, would receive the record unredacted.
+
+    It censors rather than drops, so a redacted record is still a record.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -361,10 +365,31 @@ def get_logger(name: str | None = None) -> logging.Logger:
         'vibewithai.core.cache'
     """
     if not name or name == ROOT_LOGGER_NAME:
-        return logging.getLogger(ROOT_LOGGER_NAME)
-    if name.startswith(f"{ROOT_LOGGER_NAME}."):
-        return logging.getLogger(name)
-    return logging.getLogger(f"{ROOT_LOGGER_NAME}.{name}")
+        resolved = ROOT_LOGGER_NAME
+    elif name.startswith(f"{ROOT_LOGGER_NAME}."):
+        resolved = name
+    else:
+        resolved = f"{ROOT_LOGGER_NAME}.{name}"
+    return _redacted(logging.getLogger(resolved))
+
+
+def _redacted(logger: logging.Logger) -> logging.Logger:
+    """Attach the redaction filter to ``logger``, exactly once.
+
+    On the logger rather than on a handler: a logger's filters run inside
+    ``handle()``, before the record propagates anywhere, so the credential is
+    gone before a host application's handler ever sees it. Handler-level
+    filtering would only cover handlers we installed ourselves.
+
+    Args:
+        logger: The logger to protect.
+
+    Returns:
+        The same logger.
+    """
+    if not any(isinstance(f, RedactingFilter) for f in logger.filters):
+        logger.addFilter(RedactingFilter())
+    return logger
 
 
 def configure_logging(

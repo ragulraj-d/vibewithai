@@ -256,18 +256,27 @@ class EventBus:
         self._sinks: list[EventSink] = []
         self._disabled: set[int] = set()
 
-    def subscribe(self, sink: EventSink) -> EventSink:
-        """Register a sink.
+    def subscribe(self, sink: EventSink | Callable[[Event], None]) -> EventSink:
+        """Register a sink, or a plain callable.
+
+        A bare function is wrapped rather than rejected, so that this method and
+        the module-level :func:`subscribe` accept the same things. They did not,
+        and a callable passed here was appended raw and then failed on its first
+        event — which the bus dutifully caught and reported as a broken sink,
+        making the mistake look like the sink's fault.
 
         Args:
-            sink: The sink to receive events.
+            sink: An :class:`EventSink`, or a callable taking one :class:`Event`.
 
         Returns:
-            The sink, so it can be captured for later removal.
+            The registered sink, so it can be captured for later removal. Not
+            necessarily the object passed in — a wrapped callable is a new
+            object, and unsubscribing needs this one.
         """
+        resolved = sink if isinstance(sink, EventSink) else CallbackSink(sink)
         with self._lock:
-            self._sinks.append(sink)
-        return sink
+            self._sinks.append(resolved)
+        return resolved
 
     def unsubscribe(self, sink: EventSink) -> bool:
         """Remove a sink.
@@ -439,8 +448,7 @@ def subscribe(sink: EventSink | Callable[[Event], None]) -> EventSink:
         >>> get_event_bus().unsubscribe(handle)
         True
     """
-    resolved = sink if isinstance(sink, EventSink) else CallbackSink(sink)
-    return _bus.subscribe(resolved)
+    return _bus.subscribe(sink)
 
 
 def reset_event_bus() -> None:

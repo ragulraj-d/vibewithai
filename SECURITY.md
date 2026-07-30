@@ -33,9 +33,12 @@ will credit you in the advisory unless you prefer otherwise.
 **Credential confidentiality.** API keys are wrapped in `Secret`, which masks
 itself in `str()`, `repr()`, `__format__` (so f-strings are safe) and refuses to
 be pickled. The plaintext is reachable only via an explicit `.reveal()` call.
-A logging filter independently scrubs credential-shaped text from every record
-before emission, so even a careless `logger.debug("headers=%s", headers)` cannot
-leak a key.
+A redaction filter is attached to every logger this library creates, so a record
+is scrubbed inside `Logger.handle` — before it reaches *any* handler, including
+ones your application configured. Even a careless
+`logger.debug("headers=%s", headers)` cannot leak a key, and the protection does
+not depend on you calling `configure_logging`. The event bus redacts on the same
+principle: a telemetry sink never sees a credential.
 
 **No credentials in version control.** Credentials are read only from environment
 variables and the user-level credential store. The project configuration loader
@@ -77,6 +80,13 @@ than reaching a network client or the filesystem.
   proposed change before applying it, particularly security-relevant fixes.
   Findings carry a `confidence` score and a `source` field so AI output is always
   distinguishable from deterministic static analysis.
+
+### How these guarantees are kept
+
+Every claim on this page has a corresponding test in
+`tests/unit/test_security_guarantees.py`, named after the claim. A documented
+guarantee that nothing enforces holds only until someone refactors past it, and
+the person who discovers that would be you, after the fact.
 
 ## Hardening recommendations
 
