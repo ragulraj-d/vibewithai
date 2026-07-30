@@ -79,9 +79,12 @@ def render_markdown(result: CommandResult) -> str:
     facts = [f"**Status:** {result.status.value}"]
     if result.score is not None:
         facts.append(f"**Score:** {result.score}/100")
-    facts.append(f"**Time:** {result.execution_time:.2f}s")
+    facts.append(f"**Time:** {result.duration:.2f}s")
     if result.provider:
         facts.append(f"**Provider:** {result.provider} ({result.model})")
+    if result.cost_usd is not None and result.cost_usd > 0:
+        facts.append(f"**Est. cost:** ${result.cost_usd:.4f}")
+    facts.append(f"**Source:** {result.source.value}")
     lines.extend([" · ".join(facts), ""])
 
     if result.findings:
@@ -103,6 +106,11 @@ def render_markdown(result: CommandResult) -> str:
             f"- **{s.title}** ({s.effort} effort)" + (f" — {s.rationale}" if s.rationale else "")
             for s in result.suggestions
         )
+        lines.append("")
+
+    if result.warnings:
+        lines.extend(["### Warnings", ""])
+        lines.extend(f"- {w}" for w in result.warnings)
         lines.append("")
 
     if result.artifacts:
@@ -227,13 +235,26 @@ def render_html(result: CommandResult) -> str:
 def render_terminal(result: CommandResult, console: Console, *, verbose: bool = False) -> None:
     """Print a result to the terminal with colour and structure.
 
+    Composed from one function per section so each stays readable and can be
+    reused by a caller that wants only part of the report.
+
     Args:
         result: The result to render.
         console: Destination console.
-        verbose: Include finding details and full metrics.
+        verbose: Include finding details.
     """
+    _print_header(result, console)
+    _print_findings(result, console, verbose=verbose)
+    _print_suggestions(result, console)
+    _print_artifacts(result, console)
+    _print_error(result, console)
+    _print_warnings(result, console)
+    console.print(f"\n[dim]{' · '.join(_footer_parts(result))}[/]")
+
+
+def _print_header(result: CommandResult, console: Console) -> None:
+    """Print the status panel carrying the summary and score."""
     from rich.panel import Panel
-    from rich.table import Table
 
     colour = _STATUS_COLOURS.get(result.status, "white")
     header = f"[bold {colour}]{result.status.value.upper()}[/] · {result.command}"
@@ -241,45 +262,81 @@ def render_terminal(result: CommandResult, console: Console, *, verbose: bool = 
         header += f" · score [bold]{result.score}[/]/100"
     console.print(Panel(result.summary or "no summary", title=header, border_style=colour))
 
-    if result.findings:
-        table = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
-        table.add_column("severity", width=9)
-        table.add_column("location", overflow="fold", max_width=42)
-        table.add_column("issue", overflow="fold")
-        for finding in _ordered(result)[:_DISPLAY_LIMIT]:
-            style = _COLOURS[finding.severity]
-            detail = f"\n[dim]{finding.detail[:200]}[/]" if verbose and finding.detail else ""
-            table.add_row(
-                f"[{style}]{finding.severity.value}[/]",
-                str(finding.location or "—"),
-                f"{finding.title}{detail}",
-            )
-        console.print(table)
-        if len(result.findings) > _DISPLAY_LIMIT:
-            console.print(f"[dim]…and {len(result.findings) - _DISPLAY_LIMIT} more[/]")
 
-    if result.suggestions:
-        console.print("\n[bold]Suggestions[/]")
-        for suggestion in result.suggestions:
-            console.print(f"  [cyan]•[/] {suggestion.title} [dim]({suggestion.effort})[/]")
+def _print_findings(result: CommandResult, console: Console, *, verbose: bool) -> None:
+    """Print the findings table, most severe first."""
+    from rich.table import Table
 
-    if result.artifacts:
-        console.print("\n[bold]Generated files[/]")
-        for path, content in result.artifacts.items():
-            console.print(f"  [green]•[/] {path} [dim]({len(content.splitlines())} lines)[/]")
-        if not result.metadata.get("artifacts_written"):
-            console.print("[dim]  Not written. Re-run with --yes to apply.[/]")
+    if not result.findings:
+        return
 
-    if result.error:
-        console.print(f"\n[bold red]error[/] {result.error.get('message')}")
-        console.print(f"[dim]hint:[/] {result.error.get('remediation')}")
+    table = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
+    table.add_column("severity", width=9)
+    table.add_column("location", overflow="fold", max_width=42)
+    table.add_column("issue", overflow="fold")
+    for finding in _ordered(result)[:_DISPLAY_LIMIT]:
+        style = _COLOURS[finding.severity]
+        detail = f"\n[dim]{finding.detail[:200]}[/]" if verbose and finding.detail else ""
+        table.add_row(
+            f"[{style}]{finding.severity.value}[/]",
+            str(finding.location or "—"),
+            f"{finding.title}{detail}",
+        )
+    console.print(table)
+    if len(result.findings) > _DISPLAY_LIMIT:
+        console.print(f"[dim]…and {len(result.findings) - _DISPLAY_LIMIT} more[/]")
 
-    footer = [f"{result.execution_time:.2f}s"]
+
+def _print_suggestions(result: CommandResult, console: Console) -> None:
+    """Print recommended follow-up actions."""
+    if not result.suggestions:
+        return
+    console.print("\n[bold]Suggestions[/]")
+    for suggestion in result.suggestions:
+        console.print(f"  [cyan]•[/] {suggestion.title} [dim]({suggestion.effort})[/]")
+
+
+def _print_artifacts(result: CommandResult, console: Console) -> None:
+    """List generated files, and say plainly whether they were written."""
+    if not result.artifacts:
+        return
+    console.print("\n[bold]Generated files[/]")
+    for path, content in result.artifacts.items():
+        console.print(f"  [green]•[/] {path} [dim]({len(content.splitlines())} lines)[/]")
+    if not result.metadata.get("artifacts_written"):
+        console.print("[dim]  Not written. Re-run with --yes to apply.[/]")
+
+
+def _print_error(result: CommandResult, console: Console) -> None:
+    """Print the error and its remediation hint."""
+    if not result.error:
+        return
+    console.print(f"\n[bold red]error[/] {result.error.get('message')}")
+    console.print(f"[dim]hint:[/] {result.error.get('remediation')}")
+
+
+def _print_warnings(result: CommandResult, console: Console) -> None:
+    """Print non-fatal problems encountered during the run."""
+    if not result.warnings:
+        return
+    console.print()
+    for warning in result.warnings:
+        console.print(f"[yellow]![/] [dim]{warning}[/]")
+
+
+def _footer_parts(result: CommandResult) -> list[str]:
+    """Build the provenance footer: timing, provider, tokens, cost, source."""
+    parts = [f"{result.duration:.2f}s"]
     if result.provider:
-        footer.append(f"{result.provider}/{result.model}")
+        parts.append(f"{result.provider}/{result.model}")
     if result.usage.total_tokens:
-        footer.append(f"{result.usage.total_tokens} tokens")
-    console.print(f"\n[dim]{' · '.join(footer)}[/]")
+        parts.append(f"{result.usage.total_tokens} tokens")
+    if result.cost_usd:
+        parts.append(f"~${result.cost_usd:.4f}")
+    if result.cache_hit:
+        parts.append("cached")
+    parts.append(str(result.source.value))
+    return parts
 
 
 def _ordered(result: CommandResult) -> list[Finding]:

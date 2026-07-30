@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import re
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Final
 
 from vibewithai.core.cache import Cache, NullCache, cache_key
@@ -175,6 +176,20 @@ def _run(
     result.provider = completion.provider
     result.model = completion.model
     result.usage = completion.usage
+    result.cache_hit = completion.finish_reason == "cached"
+    result.estimated_cost = _estimate_cost(completion, active)
+
+    if context.truncated:
+        result.add_warning(
+            "The project was larger than the context budget, so some related "
+            "files were omitted. Narrow the scope with a target file, or raise "
+            "`max_context_tokens`."
+        )
+    if completion.truncated:
+        result.add_warning(
+            "The model stopped at its output limit, so the response may be "
+            "incomplete. Raise `max_output_tokens` or narrow the scope."
+        )
 
     payload = _parse_response(completion.text)
     if payload is None:
@@ -192,7 +207,27 @@ def _run(
         # Answering a question or generating a file succeeded if it ran. Scoring
         # it against unrelated lint findings would be meaningless.
         result.status = Status.SUCCESS
+    result.derive_source()
     return result
+
+
+def _estimate_cost(completion: Completion, config: Config) -> Decimal | None:
+    """Estimate what a completion cost, honouring configured price overrides."""
+    from vibewithai.providers.pricing import ModelPrice, estimate_cost
+
+    raw = config.provider_settings(completion.provider).extra.get("pricing", {})
+    overrides: dict[str, ModelPrice] = {}
+    if isinstance(raw, dict):
+        for model, prices in raw.items():
+            if isinstance(prices, dict) and {"prompt", "completion"} <= set(prices):
+                overrides[str(model)] = ModelPrice(
+                    prompt=Decimal(str(prices["prompt"])),
+                    completion=Decimal(str(prices["completion"])),
+                    cached_prompt=(
+                        Decimal(str(prices["cached_prompt"])) if "cached_prompt" in prices else None
+                    ),
+                )
+    return estimate_cost(completion.model, completion.usage, overrides)
 
 
 def _ai_available() -> bool:
@@ -297,6 +332,12 @@ def _finish_locally(
     result.metadata["analyzers"] = report.analyzers_run
     if report.analyzers_skipped:
         result.metadata["analyzers_skipped"] = report.analyzers_skipped
+        result.add_warning(
+            f"Skipped {', '.join(report.analyzers_skipped)} — not installed. "
+            f"Install them with: pip install 'vibewithai[analysis]'"
+        )
+    result.cache_hit = report.cache_hit_rate == 1.0 and report.files_cached > 0
+    result.derive_source()
     return result
 
 

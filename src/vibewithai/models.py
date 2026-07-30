@@ -34,6 +34,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from decimal import Decimal
 from enum import StrEnum
 from pathlib import Path
 from types import TracebackType
@@ -45,6 +46,7 @@ __all__ = [
     "BLOCKING_SEVERITY",
     "CommandResult",
     "Finding",
+    "ResultSource",
     "Severity",
     "SourceLocation",
     "Status",
@@ -86,6 +88,28 @@ _EXIT_CODES: dict[Status, int] = {
     Status.FAILED: 1,
     Status.ERROR: 2,
 }
+
+
+class ResultSource(StrEnum):
+    """Where a result's content came from.
+
+    Recorded so a caller can weigh a result without inspecting every finding.
+    Deterministic analysis and model output are different kinds of evidence, and
+    conflating them is how probabilistic guesses get treated as facts.
+
+    Attributes:
+        STATIC: Produced entirely by local static analysis. Reproducible.
+        AI: Produced entirely by a model.
+        MIXED: Both contributed — the usual case for an assessment.
+        CACHE: Replayed from cache; no provider was called.
+        NONE: No content was produced (an error, or a skipped command).
+    """
+
+    STATIC = "static"
+    AI = "ai"
+    MIXED = "mixed"
+    CACHE = "cache"
+    NONE = "none"
 
 
 class Severity(StrEnum):
@@ -410,6 +434,14 @@ class CommandResult:
         metadata: Free-form extra detail for advanced consumers.
         error: Serialised :class:`~vibewithai.exceptions.VibeError`, when status
             is :attr:`Status.ERROR`.
+        warnings: Non-fatal problems worth surfacing — a skipped analyzer, a
+            truncated context, a provider that had to be replaced. Distinct from
+            findings, which are statements about the user's code.
+        source: Whether the content came from static analysis, a model, both, or
+            a cache.
+        cache_hit: Whether the provider response was replayed from cache.
+        estimated_cost: Approximate USD cost, or ``None`` when the model is
+            unpriced. Never guessed — see :mod:`vibewithai.providers.pricing`.
     """
 
     command: str
@@ -427,6 +459,10 @@ class CommandResult:
     artifacts: dict[str, str] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
     error: dict[str, Any] | None = None
+    warnings: list[str] = field(default_factory=list)
+    source: ResultSource = ResultSource.NONE
+    cache_hit: bool = False
+    estimated_cost: Decimal | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def __post_init__(self) -> None:
@@ -658,6 +694,12 @@ class CommandResult:
             "provider": self.provider,
             "model": self.model,
             "usage": self.usage.to_dict(),
+            "source": self.source.value,
+            "cache_hit": self.cache_hit,
+            "estimated_cost": self.cost_usd,
+            "warnings": list(self.warnings),
+            "files": self.files,
+            "duration": round(self.duration, 6),
             "metadata": self.metadata,
             "error": self.error,
             "created_at": self.created_at.isoformat(),
@@ -678,6 +720,63 @@ class CommandResult:
         import json
 
         return json.dumps(self.to_dict(), indent=indent, sort_keys=False, default=str)
+
+    @property
+    def duration(self) -> float:
+        """Wall-clock seconds the command took.
+
+        An alias for :attr:`execution_time`, which is retained for compatibility.
+        """
+        return self.execution_time
+
+    @property
+    def files(self) -> int:
+        """Number of files the command examined."""
+        return int(self.metrics.get("files", 0))
+
+    @property
+    def cost_usd(self) -> float | None:
+        """:attr:`estimated_cost` as a float, for display and serialisation.
+
+        Use :attr:`estimated_cost` for arithmetic — it is a
+        :class:`~decimal.Decimal`, and money should not be added in binary
+        floating point.
+        """
+        return float(self.estimated_cost) if self.estimated_cost is not None else None
+
+    def add_warning(self, message: str) -> None:
+        """Record a non-fatal problem.
+
+        Args:
+            message: What went wrong and what it means for this result.
+        """
+        if message and message not in self.warnings:
+            self.warnings.append(message)
+
+    def derive_source(self) -> ResultSource:
+        """Compute and assign :attr:`source` from what actually contributed.
+
+        Returns:
+            The resulting :attr:`source`.
+        """
+        if self.cache_hit:
+            self.source = ResultSource.CACHE
+            return self.source
+
+        used_ai = self.provider is not None
+        used_static = bool(self.metrics) or any(
+            not f.source.startswith("ai:") for f in self.findings
+        )
+
+        if used_ai and used_static:
+            self.source = ResultSource.MIXED
+        elif used_ai:
+            self.source = ResultSource.AI
+        elif used_static:
+            self.source = ResultSource.STATIC
+        else:
+            self.source = ResultSource.NONE
+        return self.source
 
     @property
     def text(self) -> str:
