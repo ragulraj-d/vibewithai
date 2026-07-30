@@ -154,7 +154,12 @@ def _run(
 
     result.metrics.update(project.metrics())
     result.metrics.update(report.metrics())
-    result.extend_findings(_scoped(report, target, project))
+    if spec.assessment:
+        result.extend_findings(_scoped(report, target, project))
+    elif target is not None:
+        # A file-scoped informational task (explain, refactor, comment) still
+        # benefits from that file's own findings; project-wide noise does not.
+        result.extend_findings(_scoped(report, target, project))
 
     # Local analysis alone may be the whole answer. Skipping the model here is
     # what makes `check` free and instant on an unchanged project.
@@ -180,8 +185,13 @@ def _run(
         return result
 
     _apply_payload(result, payload, spec, target, active, apply=apply)
-    result.derive_status(blocking=active.analysis.blocking_severity)
-    result.derive_score()
+    if spec.assessment:
+        result.derive_status(blocking=active.analysis.blocking_severity)
+        result.derive_score()
+    elif result.status is not Status.ERROR:
+        # Answering a question or generating a file succeeded if it ran. Scoring
+        # it against unrelated lint findings would be meaningless.
+        result.status = Status.SUCCESS
     return result
 
 
@@ -247,6 +257,15 @@ def _finish_locally(
     Returns:
         The finished result.
     """
+    if not spec.assessment:
+        result.status = Status.SUCCESS if result.ok else result.status
+        result.summary = (
+            f"Static analysis ran, but {spec.name!r} needs an AI provider. "
+            f"Run vibewithai.login() first."
+        )
+        result.metadata["analyzers"] = report.analyzers_run
+        return result
+
     result.derive_status(blocking=config.analysis.blocking_severity)
     result.derive_score()
     counts = result.counts_by_severity

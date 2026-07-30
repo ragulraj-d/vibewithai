@@ -35,6 +35,26 @@ _VENDOR_VARS = (
 
 
 @pytest.fixture(autouse=True)
+def fixed_terminal_width(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the terminal width so rendered-output assertions are deterministic.
+
+    `rich` wraps at the terminal width, which differs between a developer's
+    shell and a CI runner. Without pinning, a test that passes locally can fail
+    in CI purely because a path or table cell wrapped at a different column.
+    """
+    monkeypatch.setenv("COLUMNS", "200")
+    monkeypatch.setenv("LINES", "50")
+    monkeypatch.delenv("TERM", raising=False)
+
+    # The CLI's Console objects are module-level, so an environment variable set
+    # after import may not reach them. Setting the width directly is exact.
+    from vibewithai import cli
+
+    monkeypatch.setattr(cli.out, "_width", 200, raising=False)
+    monkeypatch.setattr(cli.err, "_width", 200, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def isolate_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """Redirect all user-level paths into ``tmp_path`` and clear credential vars.
 

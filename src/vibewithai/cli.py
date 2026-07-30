@@ -1013,7 +1013,9 @@ def config_show(
     if config.source_files:
         out.print("\n[dim]sources (least significant first):[/dim]")
         for path in config.source_files:
-            out.print(f"  [dim]•[/dim] {path}")
+            # soft_wrap keeps the path on one line: a path broken across lines
+            # cannot be copied, clicked, or piped into another command.
+            out.print(f"  [dim]•[/dim] {path}", soft_wrap=True)
     else:
         out.print("\n[dim]no configuration files found; using built-in defaults[/dim]")
 
@@ -1023,11 +1025,15 @@ def config_path() -> None:
     """Print the configuration, credential and cache locations in use."""
     from vibewithai.config import cache_dir, credentials_file, find_project_config, user_config_file
 
-    out.print(f"[cyan]user config[/cyan]    {user_config_file()}")
-    out.print(f"[cyan]credentials[/cyan]    {credentials_file()}")
-    out.print(f"[cyan]cache[/cyan]          {cache_dir()}")
+    # soft_wrap throughout: these are paths users copy into other commands.
+    out.print(f"[cyan]user config[/cyan]    {user_config_file()}", soft_wrap=True)
+    out.print(f"[cyan]credentials[/cyan]    {credentials_file()}", soft_wrap=True)
+    out.print(f"[cyan]cache[/cyan]          {cache_dir()}", soft_wrap=True)
     project = find_project_config()
-    out.print(f"[cyan]project config[/cyan] {project if project else '[dim]none found[/dim]'}")
+    out.print(
+        f"[cyan]project config[/cyan] {project if project else '[dim]none found[/dim]'}",
+        soft_wrap=True,
+    )
 
 
 @config_app.command("providers")

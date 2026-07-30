@@ -51,6 +51,24 @@ def _run(runner: CliRunner, *args: str):
     return runner.invoke(app, ["--quiet", *args])
 
 
+def _flatten(output: str) -> str:
+    """Collapse rendered terminal output into a single comparable string.
+
+    `rich` wraps table cells at the terminal width and pads each fragment with
+    box-drawing borders, so a phrase like "local, no key needed" can arrive as
+    ``local, no │ │ key needed``. CI runs at a different width from a
+    developer's shell, so any assertion on rendered text must ignore both.
+
+    Args:
+        output: Raw captured stdout.
+
+    Returns:
+        The text with box-drawing characters removed and whitespace collapsed.
+    """
+    stripped = "".join(" " if ch in "─│┌┐└┘├┤┬┴┼━┃┏┓┗┛┣┫┳┻╋" else ch for ch in output)
+    return " ".join(stripped.split())
+
+
 class TestAnalysisCommands:
     @pytest.mark.parametrize("command", ["check", "review", "security", "optimize", "deploy"])
     def test_each_command_runs_offline(self, runner, project, command):
@@ -213,8 +231,9 @@ class TestDiagnostics:
     def test_doctor_reports_each_check(self, runner):
         result = _run(runner, "doctor")
         assert result.exit_code == 0
+        flat = _flatten(result.output)
         for label in ("python", "analyzers", "credentials", "cache"):
-            assert label in result.output
+            assert label in flat
 
     def test_doctor_suggests_a_fix_when_no_credential_exists(self, runner):
         assert "vibewithai init" in _run(runner, "doctor").output
@@ -222,19 +241,19 @@ class TestDiagnostics:
     def test_providers_lists_the_full_catalogue(self, runner):
         result = _run(runner, "providers")
         assert result.exit_code == 0
+        flat = _flatten(result.output)
         for name in ("openai", "anthropic", "gemini", "ollama", "mistral"):
-            assert name in result.output
+            assert name in flat
 
     def test_providers_marks_the_local_backend(self, runner):
-        # Cell text wraps in the table, so assert on tokens that survive it.
-        flat = " ".join(_run(runner, "providers").output.split())
-        assert "no key" in flat
+        assert "local, no key needed" in _flatten(_run(runner, "providers").output)
 
     def test_tutorial_covers_the_command_groups(self, runner):
         result = _run(runner, "tutorial")
         assert result.exit_code == 0
+        flat = _flatten(result.output)
         for group in ("Understand", "Improve", "Secure", "Create", "Ship"):
-            assert group in result.output
+            assert group in flat
 
     def test_tutorial_states_the_safety_guarantees(self, runner):
         assert "never executed" in _run(runner, "tutorial").output

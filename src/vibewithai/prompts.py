@@ -94,6 +94,12 @@ class TaskSpec:
         instruction: The task-specific request appended after the context.
         schema: Expected response schema.
         needs_ai: Whether the task requires a provider at all.
+        assessment: Whether the task judges code quality. Assessments derive a
+            status and score from findings and can fail a build. Informational
+            tasks (``ask``, ``explain``, ``generate``, ...) answer a question or
+            produce a file; reporting them as "failed" because the project
+            happens to contain unrelated lint findings is meaningless, so they
+            always succeed unless execution itself failed.
         produces_artifacts: Whether the task generates files rather than findings.
         temperature: Sampling temperature. Analytical tasks stay near zero;
             generative ones get a little room.
@@ -106,6 +112,7 @@ class TaskSpec:
     role: str = _BASE_ROLE
     schema: str = _FINDINGS_SCHEMA
     needs_ai: bool = True
+    assessment: bool = True
     produces_artifacts: bool = False
     temperature: float = 0.1
     max_output_tokens: int = 4096
@@ -199,6 +206,7 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "info or low."
         ),
         temperature=0.2,
+        assessment=False,
     ),
     # -- transformation ----------------------------------------------------- #
     "fix": TaskSpec(
@@ -212,6 +220,7 @@ TASKS: Final[dict[str, TaskSpec]] = {
         ),
         schema=_ARTIFACT_SCHEMA,
         produces_artifacts=True,
+        assessment=False,
     ),
     "refactor": TaskSpec(
         name="refactor",
@@ -226,6 +235,7 @@ TASKS: Final[dict[str, TaskSpec]] = {
         schema=_ARTIFACT_SCHEMA,
         produces_artifacts=True,
         temperature=0.15,
+        assessment=False,
     ),
     "comment": TaskSpec(
         name="comment",
@@ -238,6 +248,7 @@ TASKS: Final[dict[str, TaskSpec]] = {
         ),
         schema=_ARTIFACT_SCHEMA,
         produces_artifacts=True,
+        assessment=False,
     ),
     # -- generation ---------------------------------------------------------- #
     "document": TaskSpec(
@@ -253,6 +264,7 @@ TASKS: Final[dict[str, TaskSpec]] = {
         produces_artifacts=True,
         temperature=0.2,
         max_output_tokens=6000,
+        assessment=False,
     ),
     "readme": TaskSpec(
         name="readme",
@@ -268,6 +280,7 @@ TASKS: Final[dict[str, TaskSpec]] = {
         produces_artifacts=True,
         temperature=0.3,
         max_output_tokens=6000,
+        assessment=False,
     ),
     "test": TaskSpec(
         name="test",
@@ -283,6 +296,7 @@ TASKS: Final[dict[str, TaskSpec]] = {
         schema=_ARTIFACT_SCHEMA,
         produces_artifacts=True,
         max_output_tokens=6000,
+        assessment=False,
     ),
     "generate": TaskSpec(
         name="generate",
@@ -297,6 +311,7 @@ TASKS: Final[dict[str, TaskSpec]] = {
         produces_artifacts=True,
         temperature=0.3,
         max_output_tokens=8000,
+        assessment=False,
     ),
     # -- version control ------------------------------------------------------ #
     "commit": TaskSpec(
@@ -312,6 +327,7 @@ TASKS: Final[dict[str, TaskSpec]] = {
         produces_artifacts=True,
         temperature=0.2,
         max_output_tokens=800,
+        assessment=False,
     ),
     "changelog": TaskSpec(
         name="changelog",
@@ -325,6 +341,7 @@ TASKS: Final[dict[str, TaskSpec]] = {
         schema=_ARTIFACT_SCHEMA,
         produces_artifacts=True,
         temperature=0.2,
+        assessment=False,
     ),
     # -- conversational -------------------------------------------------------- #
     "ask": TaskSpec(
@@ -337,6 +354,7 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "information you would need."
         ),
         temperature=0.2,
+        assessment=False,
     ),
     "chat": TaskSpec(
         name="chat",
@@ -347,6 +365,7 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "generic best practice."
         ),
         temperature=0.4,
+        assessment=False,
     ),
     "deploy": TaskSpec(
         name="deploy",

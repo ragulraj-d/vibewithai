@@ -119,7 +119,9 @@ class TestConfigCommands:
     def test_show_lists_contributing_sources(self, runner, project):
         (project / "vibewithai.toml").write_text("offline = true\n", encoding="utf-8")
         result = runner.invoke(app, ["config", "show", "--project-root", str(project)])
-        assert "vibewithai.toml" in result.stdout
+        # Strip line breaks before asserting: rich wraps at the terminal width,
+        # which differs between a developer's shell and CI.
+        assert "vibewithai.toml" in result.stdout.replace("\n", "")
 
     def test_show_exits_two_on_malformed_config(self, runner, project):
         (project / "vibewithai.toml").write_text("this is [not toml", encoding="utf-8")
@@ -129,8 +131,15 @@ class TestConfigCommands:
     def test_path_reports_every_location(self, runner):
         result = runner.invoke(app, ["config", "path"])
         assert result.exit_code == 0
+        flat = result.stdout.replace("\n", "")
         for label in ("user config", "credentials", "cache"):
-            assert label in result.stdout
+            assert label in flat
+
+    def test_paths_are_never_broken_across_lines(self, runner, isolate_environment):
+        # A wrapped path cannot be copied or piped, so paths must emit intact
+        # regardless of how narrow the terminal is.
+        result = runner.invoke(app, ["config", "path"])
+        assert str(isolate_environment / "config" / "credentials.toml") in result.stdout
 
     def test_providers_reports_when_none_configured(self, runner):
         result = runner.invoke(app, ["config", "providers"])

@@ -330,6 +330,19 @@ class TestCommandResult:
         assert "all good" in rendered
         assert "\n" not in rendered
 
+    def test_str_omits_the_tally_when_there_are_no_findings(self):
+        # `print(vibewithai.ask(...))` should read as an answer, not a report.
+        assert "findings" not in str(CommandResult(command="ask", summary="Python is..."))
+
+    def test_str_includes_the_tally_when_there_are_findings(self):
+        result = CommandResult(command="check")
+        result.add_finding(Finding(title="x"))
+        assert "1 findings" in str(result)
+
+    def test_text_exposes_the_answer_directly(self):
+        result = CommandResult(command="ask", summary="Python is a language.")
+        assert result.text == "Python is a language."
+
 
 class TestResultTimer:
     def test_records_elapsed_and_applies_to_result(self):

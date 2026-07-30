@@ -679,12 +679,26 @@ class CommandResult:
 
         return json.dumps(self.to_dict(), indent=indent, sort_keys=False, default=str)
 
+    @property
+    def text(self) -> str:
+        """The answer or summary as plain text.
+
+        Provided because ``ask``, ``chat`` and ``explain`` return prose, and
+        ``print(result.text)`` should show it without the surrounding report
+        furniture.
+        """
+        return self.summary
+
     def __str__(self) -> str:
-        """Render a compact one-line summary."""
-        return (
-            f"[{self.status.value}] {self.command}: {self.summary or 'no summary'} "
-            f"({len(self.findings)} findings, {self.execution_time:.2f}s)"
-        )
+        """Render a compact one-line summary.
+
+        The findings tally is omitted when there are none — a question that was
+        answered should not be reported as "0 findings".
+        """
+        head = f"[{self.status.value}] {self.command}: {self.summary or 'no summary'}"
+        if self.findings:
+            return f"{head} ({len(self.findings)} findings, {self.execution_time:.2f}s)"
+        return f"{head} ({self.execution_time:.2f}s)"
 
 
 class result_timer:  # noqa: N801 - context managers read better in lowercase

@@ -7,6 +7,29 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.1.2] — 2026-07-30
+
+### Fixed
+
+- **Informational commands were reported as failures.** `ask`, `chat`,
+  `explain`, `generate`, `fix`, `document` and the rest inherited every
+  project-wide static-analysis finding and derived a pass/fail verdict from
+  them, so `vibewithai.ask("What is Python")` returned `[failed]` with fifteen
+  unrelated lint findings attached. Tasks are now classified as assessments
+  (`check`, `review`, `security`, `optimize`, `deploy`, `debug`) or
+  informational; only assessments carry project findings and produce a verdict.
+- **`print(result)` read as a report rather than an answer.** The findings tally
+  is omitted when there are none, and `result.text` exposes the answer directly.
+- **File paths wrapped mid-word in CLI output**, so they could not be copied,
+  clicked or piped. `config show` and `config path` now emit paths intact
+  regardless of terminal width.
+
+### Changed
+
+- The release workflow runs the full suite — lint, format, types, security scan
+  and tests — before anything reaches the index, and verifies the tag matches
+  `__version__`. Previously a tagged commit was published without being tested.
+
 ## [0.1.1] — 2026-07-30
 
 ### Security
