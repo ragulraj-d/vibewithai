@@ -1,0 +1,178 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+  "version": "<version>",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "vibewithai",
+          "version": "<version>",
+          "informationUri": "https://github.com/ragulraj-d/vibewithai",
+          "rules": [
+            {
+              "id": "ruff/F401",
+              "name": "F401",
+              "shortDescription": {
+                "text": "Unused import"
+              },
+              "fullDescription": {
+                "text": "`os` is imported but never used."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "tags": [
+                  "ruff"
+                ],
+                "security-severity": "3.0"
+              }
+            },
+            {
+              "id": "bandit/B105",
+              "name": "B105",
+              "shortDescription": {
+                "text": "Hardcoded credential"
+              },
+              "fullDescription": {
+                "text": "An API key appears to be committed in source."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "bandit"
+                ],
+                "security-severity": "9.5"
+              }
+            },
+            {
+              "id": "ai:openai/error-is-swallowed",
+              "name": "ai:openai",
+              "shortDescription": {
+                "text": "Error is swallowed"
+              },
+              "fullDescription": {
+                "text": "The bare `except` hides failures from the caller."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "ai:openai",
+                  "ai"
+                ],
+                "security-severity": "5.0"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "ruff/F401",
+          "ruleIndex": 0,
+          "level": "note",
+          "message": {
+            "text": "`os` is imported but never used."
+          },
+          "properties": {
+            "severity": "low",
+            "confidence": 1.0,
+            "source": "ruff"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/app.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 3
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vibewithai/v1": "bdaa94aef7c0bbfb"
+          }
+        },
+        {
+          "ruleId": "bandit/B105",
+          "ruleIndex": 1,
+          "level": "error",
+          "message": {
+            "text": "An API key appears to be committed in source."
+          },
+          "properties": {
+            "severity": "critical",
+            "confidence": 1.0,
+            "source": "bandit",
+            "fix": "token = os.environ['API_TOKEN']"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/auth.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 41,
+                  "endLine": 43
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vibewithai/v1": "d5c3a9b88c9c2c83"
+          }
+        },
+        {
+          "ruleId": "ai:openai/error-is-swallowed",
+          "ruleIndex": 2,
+          "level": "warning",
+          "message": {
+            "text": "The bare `except` hides failures from the caller."
+          },
+          "properties": {
+            "severity": "medium",
+            "confidence": 0.72,
+            "source": "ai:openai"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/auth.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 88
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "vibewithai/v1": "2529b748c8154ac9"
+          }
+        }
+      ],
+      "invocations": [
+        {
+          "executionSuccessful": true,
+          "exitCode": 1
+        }
+      ],
+      "properties": {
+        "command": "check",
+        "status": "failed",
+        "summary": "3 issues found across 2 files.",
+        "score": 68
+      }
+    }
+  ]
+}

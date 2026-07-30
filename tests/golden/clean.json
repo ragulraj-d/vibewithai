@@ -1,0 +1,38 @@
+{
+  "command": "check",
+  "status": "success",
+  "summary": "No issues found.",
+  "findings": [],
+  "suggestions": [],
+  "counts_by_severity": {
+    "info": 0,
+    "low": 0,
+    "medium": 0,
+    "high": 0,
+    "critical": 0
+  },
+  "score": 100,
+  "metrics": {},
+  "confidence": 1.0,
+  "execution_time": 0.0,
+  "provider": null,
+  "model": null,
+  "usage": {
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "cached_tokens": 0,
+    "total_tokens": 0
+  },
+  "source": "none",
+  "cache_hit": false,
+  "estimated_cost": null,
+  "warnings": [],
+  "files": 0,
+  "duration": 0.0,
+  "metadata": {
+    "blocking_severity": "high"
+  },
+  "error": null,
+  "created_at": "<timestamp>",
+  "artifacts": {}
+}

@@ -1,0 +1,4 @@
+::error file=src/auth.py,line=41,endLine=43,title=Hardcoded credential::[B105] An API key appears to be committed in source.
+::warning file=src/auth.py,line=88,title=Error is swallowed::The bare `except` hides failures from the caller.
+::notice file=src/app.py,line=3,title=Unused import::[F401] `os` is imported but never used.
+::error title=check::3 issues found across 2 files.

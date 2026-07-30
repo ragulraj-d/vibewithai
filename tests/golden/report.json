@@ -1,0 +1,99 @@
+{
+  "command": "check",
+  "status": "failed",
+  "summary": "3 issues found across 2 files.",
+  "findings": [
+    {
+      "title": "Unused import",
+      "detail": "`os` is imported but never used.",
+      "severity": "low",
+      "location": {
+        "path": "src/app.py",
+        "line": 3
+      },
+      "rule_id": "F401",
+      "source": "ruff",
+      "confidence": 1.0,
+      "fix": null,
+      "tags": []
+    },
+    {
+      "title": "Hardcoded credential",
+      "detail": "An API key appears to be committed in source.",
+      "severity": "critical",
+      "location": {
+        "path": "src/auth.py",
+        "line": 41,
+        "end_line": 43,
+        "symbol": "login"
+      },
+      "rule_id": "B105",
+      "source": "bandit",
+      "confidence": 1.0,
+      "fix": "token = os.environ['API_TOKEN']",
+      "tags": []
+    },
+    {
+      "title": "Error is swallowed",
+      "detail": "The bare `except` hides failures from the caller.",
+      "severity": "medium",
+      "location": {
+        "path": "src/auth.py",
+        "line": 88
+      },
+      "rule_id": null,
+      "source": "ai:openai",
+      "confidence": 0.72,
+      "fix": null,
+      "tags": [
+        "ai"
+      ]
+    }
+  ],
+  "suggestions": [
+    {
+      "title": "Extract token parsing",
+      "rationale": "It is duplicated in three call sites.",
+      "diff": null,
+      "location": null,
+      "effort": "medium"
+    }
+  ],
+  "counts_by_severity": {
+    "info": 0,
+    "low": 1,
+    "medium": 1,
+    "high": 0,
+    "critical": 1
+  },
+  "score": 68,
+  "metrics": {
+    "files": 2.0,
+    "lines": 240.0,
+    "findings": 3.0
+  },
+  "confidence": 1.0,
+  "execution_time": 0.0,
+  "provider": "openai",
+  "model": "gpt-4o-mini",
+  "usage": {
+    "prompt_tokens": 1200,
+    "completion_tokens": 300,
+    "cached_tokens": 0,
+    "total_tokens": 1500
+  },
+  "source": "none",
+  "cache_hit": false,
+  "estimated_cost": null,
+  "warnings": [
+    "Some related files were omitted to stay within the context budget."
+  ],
+  "files": 2,
+  "duration": 0.0,
+  "metadata": {
+    "blocking_severity": "high"
+  },
+  "error": null,
+  "created_at": "<timestamp>",
+  "artifacts": {}
+}

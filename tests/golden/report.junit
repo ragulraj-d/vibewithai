@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="vibewithai check" tests="3" failures="1" skipped="2" errors="0" time="0.000">
+  <testsuite name="src/app.py" tests="1" failures="0">
+    <testcase classname="src/app.py" name="Unused import" file="src/app.py" line="3">
+      <skipped message="Unused import">src/app.py:3
+
+`os` is imported but never used.</skipped>
+    </testcase>
+  </testsuite>
+  <testsuite name="src/auth.py" tests="2" failures="1">
+    <testcase classname="src/auth.py" name="Hardcoded credential" file="src/auth.py" line="41">
+      <failure type="critical" message="Hardcoded credential">src/auth.py:41
+
+An API key appears to be committed in source.</failure>
+    </testcase>
+    <testcase classname="src/auth.py" name="Error is swallowed" file="src/auth.py" line="88">
+      <skipped message="Error is swallowed">src/auth.py:88
+
+The bare `except` hides failures from the caller.</skipped>
+    </testcase>
+  </testsuite>
+</testsuites>
