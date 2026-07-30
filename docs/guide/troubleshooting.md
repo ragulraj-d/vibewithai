@@ -162,4 +162,4 @@ python -c "import vibewithai, json; print(json.dumps(vibewithai.runtime_info(), 
 plus a minimal reproduction and the `--verbose` output. `runtime_info()` excludes
 environment variables and home paths, so it is safe to post publicly.
 
-For security issues, follow [SECURITY.md](../SECURITY.md) instead.
+For security issues, follow [SECURITY.md](../../SECURITY.md) instead.

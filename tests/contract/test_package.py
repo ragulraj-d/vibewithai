@@ -14,6 +14,7 @@ from types import ModuleType
 import pytest
 
 import vibewithai
+from tests.conftest import REPO_ROOT
 
 #: Budget for `import vibewithai` in a cold subprocess.
 IMPORT_BUDGET_MS = 100.0
@@ -155,9 +156,8 @@ class TestPackagingClaims:
     def test_every_claimed_python_version_is_in_the_ci_matrix(self):
         import re
         import tomllib
-        from pathlib import Path
 
-        root = Path(__file__).parent.parent.parent
+        root = REPO_ROOT
         metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
         claimed = {
             c.rsplit(" :: ", 1)[1]
@@ -173,11 +173,10 @@ class TestPackagingClaims:
 
     def test_the_declared_minimum_matches_the_runtime_guard(self):
         import tomllib
-        from pathlib import Path
 
         from vibewithai.core.runtime import MINIMUM_PYTHON
 
-        root = Path(__file__).parent.parent.parent
+        root = REPO_ROOT
         metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
         declared = metadata["project"]["requires-python"].lstrip(">=")
         assert declared == ".".join(map(str, MINIMUM_PYTHON))

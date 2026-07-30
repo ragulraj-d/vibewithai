@@ -47,7 +47,7 @@ change to any output shape is a deliberate, visible decision.
 - **`analysis.disable`** to silence any analyzer, built-in or from a plugin.
 - **Plugins can register event sinks and whole tasks**, in addition to providers,
   analyzers and renderers.
-- **[DECISIONS.md](DECISIONS.md)** recording why the architecture is shaped this
+- **[decision records](docs/architecture/adr/)** recording why the architecture is shaped this
   way, including the alternatives that were tried first.
 
 ### Fixed

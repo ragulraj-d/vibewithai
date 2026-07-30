@@ -16,10 +16,10 @@ from __future__ import annotations
 import json
 import os
 import re
-from pathlib import Path
 
 import pytest
 
+from tests.conftest import GOLDEN_ROOT, REPO_ROOT
 from vibewithai.models import (
     CommandResult,
     Finding,
@@ -31,7 +31,7 @@ from vibewithai.models import (
 )
 from vibewithai.reports import render
 
-GOLDEN = Path(__file__).parent.parent / "golden"
+GOLDEN = GOLDEN_ROOT
 
 #: Values that legitimately differ between runs. Replaced before comparison so a
 #: golden file pins the shape without pinning the clock.
@@ -246,11 +246,14 @@ class TestDocumentationIsHonest:
 
     def test_every_local_link_resolves(self):
         import re
-        from pathlib import Path
 
-        root = Path(__file__).parent.parent.parent
+        root = REPO_ROOT
         broken = []
-        for markdown in [*root.glob("*.md"), *(root / "docs").rglob("*.md")]:
+        for markdown in [
+            *root.glob("*.md"),
+            *(root / "docs").rglob("*.md"),
+            *(root / ".github").rglob("*.md"),
+        ]:
             text = markdown.read_text(encoding="utf-8")
             for match in re.finditer(r"\[([^\]]+)\]\(([^)#]+?)(?:#[^)]*)?\)", text):
                 target = match.group(2)
@@ -265,22 +268,20 @@ class TestDocumentationIsHonest:
         # never existed, so anyone copying it got a TypeError.
         import inspect
         import re
-        from pathlib import Path
 
         from vibewithai.plugins import register
 
-        readme = (Path(__file__).parent.parent.parent / "README.md").read_text(encoding="utf-8")
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
         accepted = set(inspect.signature(register).parameters)
         used = set(re.findall(r"register\((\w+)=", readme))
         assert used <= accepted, f"README uses non-existent keywords: {used - accepted}"
 
     def test_every_documented_format_is_registered(self):
         import re
-        from pathlib import Path
 
         from vibewithai.reports import FORMATS
 
-        docs = Path(__file__).parent.parent.parent / "docs" / "api-reference.md"
+        docs = REPO_ROOT / "docs" / "reference" / "api-reference.md"
         text = docs.read_text(encoding="utf-8")
         section = text.split("### `render(result, fmt)`")[1].split("##")[0]
         named = set(re.findall(r"^\| `([a-z-]+)`", section, re.M))

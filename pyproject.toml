@@ -71,7 +71,7 @@ Documentation = "https://github.com/ragulraj-d/vibewithai/tree/main/docs"
 Repository = "https://github.com/ragulraj-d/vibewithai"
 Changelog = "https://github.com/ragulraj-d/vibewithai/blob/main/CHANGELOG.md"
 Issues = "https://github.com/ragulraj-d/vibewithai/issues"
-"Design decisions" = "https://github.com/ragulraj-d/vibewithai/blob/main/DECISIONS.md"
+"Decision records" = "https://github.com/ragulraj-d/vibewithai/tree/main/docs/architecture/adr"
 "Security policy" = "https://github.com/ragulraj-d/vibewithai/blob/main/SECURITY.md"
 
 [project.scripts]
@@ -96,13 +96,13 @@ include = [
   "LICENSE",
   "CHANGELOG.md",
   "SECURITY.md",
-  "DECISIONS.md",
-  "CONTRIBUTING.md",
-  "CODE_OF_CONDUCT.md",
+  "Makefile",
+  ".github/CONTRIBUTING.md",
+  ".github/CODE_OF_CONDUCT.md",
 ]
-# The rendered PDF is a build artifact of the Markdown that sits beside it, and
-# it is three quarters of the sdist by size.
-exclude = ["docs/*.pdf"]
+# Rendered documents are build artifacts of the Markdown beside them, and
+# caches belong to whoever produced them.
+exclude = ["**/*.pdf", "**/__pycache__"]
 
 # --------------------------------------------------------------------------- #
 # Tooling

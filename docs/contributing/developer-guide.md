@@ -1,7 +1,7 @@
 # Developer guide
 
 For contributors and for anyone extending the SDK. Setup and house rules live in
-[CONTRIBUTING.md](../CONTRIBUTING.md); this covers extension points and the
+[CONTRIBUTING.md](../../.github/CONTRIBUTING.md); this covers extension points and the
 reasoning behind them.
 
 ## The layering rule

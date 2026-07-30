@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-SRC = Path(__file__).parent.parent.parent / "src" / "vibewithai"
+from tests.conftest import SRC_ROOT as SRC
 
 #: Layer number per top-level module or package. Lower numbers are deeper: a
 #: module may import from its own number or lower, never higher.
@@ -236,3 +236,80 @@ class TestImportGraphHealth:
             if a in graph.get(b, set())
         }
         assert not cycles, f"mutual imports: {sorted(cycles)}"
+
+
+class TestRepositoryLayout:
+    """The repository shape, pinned so it does not drift back."""
+
+    def test_the_test_tree_mirrors_the_source_tree(self):
+        # Every source package has somewhere obvious for its tests to live. When
+        # it does not, tests accumulate in one flat directory and nobody can
+        # tell what is covered.
+        from tests.conftest import REPO_ROOT
+
+        source_packages = {p.name for p in SRC.iterdir() if p.is_dir() and p.name != "__pycache__"}
+        test_packages = {
+            p.name
+            for p in (REPO_ROOT / "tests" / "unit").iterdir()
+            if p.is_dir() and p.name != "__pycache__"
+        }
+        assert (
+            source_packages <= test_packages
+        ), f"source packages without a test package: {sorted(source_packages - test_packages)}"
+
+    def test_every_test_package_explains_itself(self):
+        from tests.conftest import REPO_ROOT
+
+        missing = [
+            str(init.relative_to(REPO_ROOT))
+            for init in (REPO_ROOT / "tests").rglob("__init__.py")
+            if not ast.get_docstring(ast.parse(init.read_text(encoding="utf-8")))
+        ]
+        assert not missing, missing
+
+    def test_the_root_stays_uncluttered(self):
+        # A root with twenty files buries the four that matter. Community health
+        # files belong in .github/, guides in docs/.
+        from tests.conftest import REPO_ROOT
+
+        allowed = {
+            "README.md",  # the front door
+            "LICENSE",  # required at root by convention and by tooling
+            "CHANGELOG.md",  # linked from the package metadata
+            "SECURITY.md",  # GitHub reads it here for the advisory UI
+            "MANIFEST.in",
+            "Makefile",
+            "pyproject.toml",
+        }
+        present = {
+            p.name for p in REPO_ROOT.iterdir() if p.is_file() and not p.name.startswith(".")
+        }
+        assert present <= allowed, f"move these out of the root: {sorted(present - allowed)}"
+
+    def test_every_decision_record_is_numbered_and_indexed(self):
+        from tests.conftest import REPO_ROOT
+
+        adr = REPO_ROOT / "docs" / "architecture" / "adr"
+        records = sorted(p for p in adr.glob("*.md") if p.name != "README.md")
+        assert records, "no decision records found"
+
+        index = (adr / "README.md").read_text(encoding="utf-8")
+        unindexed = [r.name for r in records if r.name not in index]
+        assert not unindexed, f"not listed in the ADR index: {unindexed}"
+
+        numbers = [int(r.name[:4]) for r in records]
+        assert numbers == sorted(numbers)
+        assert len(set(numbers)) == len(numbers), "duplicate ADR numbers"
+
+    def test_every_decision_record_states_its_status(self):
+        # A record without a status cannot be superseded, which is the whole
+        # reason they are separate files.
+        from tests.conftest import REPO_ROOT
+
+        adr = REPO_ROOT / "docs" / "architecture" / "adr"
+        missing = [
+            p.name
+            for p in adr.glob("*.md")
+            if p.name != "README.md" and "**Status:**" not in p.read_text(encoding="utf-8")
+        ]
+        assert not missing, missing

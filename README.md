@@ -307,7 +307,7 @@ ttl     = 86400
 
 **Credentials are never read from project files** — only from environment
 variables and the user-level credential store — so a key cannot be committed by
-accident. Full reference: [docs/configuration.md](docs/configuration.md).
+accident. Full reference: [docs/configuration.md](docs/guide/configuration.md).
 
 ---
 
@@ -348,9 +348,9 @@ Or run entirely on local models via Ollama.
 ```
 
 Ready-made configurations for [GitHub Actions](.github/workflows/ci.yml),
-[GitLab CI](docs/ci/gitlab-ci.yml), [Jenkins](docs/ci/Jenkinsfile) and
-[Azure DevOps](docs/ci/azure-pipelines.yml), plus a fuller
-[GitHub Actions walkthrough](docs/ci/github-actions.yml) covering Code Scanning,
+[GitLab CI](docs/guide/ci/gitlab-ci.yml), [Jenkins](docs/guide/ci/Jenkinsfile) and
+[Azure DevOps](docs/guide/ci/azure-pipelines.yml), plus a fuller
+[GitHub Actions walkthrough](docs/guide/ci/github-actions.yml) covering Code Scanning,
 test reports and per-pull-request AI review.
 
 ### Performance
@@ -386,16 +386,16 @@ stays free of side effects.
 
 | Guide | |
 |---|---|
-| [Installation](docs/installation.md) | Platforms, extras, verification |
-| [Quick start](docs/quickstart.md) | First run, walkthrough |
-| [Configuration](docs/configuration.md) | Every setting and environment variable |
-| [API reference](docs/api-reference.md) | Complete public surface |
-| [Architecture](docs/architecture.md) | Layering, pipeline, module map |
-| [Design decisions](DECISIONS.md) | Why it works this way, and what was rejected |
-| [Developer guide](docs/developer-guide.md) | Adding providers and analyzers |
-| [Best practices](docs/best-practices.md) | Getting good results |
-| [Troubleshooting](docs/troubleshooting.md) | Common failures and fixes |
-| [FAQ](docs/faq.md) | |
+| [Installation](docs/guide/installation.md) | Platforms, extras, verification |
+| [Quick start](docs/guide/quickstart.md) | First run, walkthrough |
+| [Configuration](docs/guide/configuration.md) | Every setting and environment variable |
+| [API reference](docs/reference/api-reference.md) | Complete public surface |
+| [Architecture](docs/architecture/overview.md) | Layering, pipeline, module map |
+| [Decision records](docs/architecture/adr/) | Why it works this way, and what was rejected |
+| [Developer guide](docs/contributing/developer-guide.md) | Adding providers and analyzers |
+| [Best practices](docs/guide/best-practices.md) | Getting good results |
+| [Troubleshooting](docs/guide/troubleshooting.md) | Common failures and fixes |
+| [FAQ](docs/guide/faq.md) | |
 
 ---
 
@@ -430,8 +430,8 @@ Issues and feedback: [github.com/ragulraj-d/vibewithai/issues](https://github.co
 
 ## Contributing
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[Code of Conduct](CODE_OF_CONDUCT.md). To report a vulnerability, follow
+Contributions are welcome — see [CONTRIBUTING.md](.github/CONTRIBUTING.md) and the
+[Code of Conduct](.github/CODE_OF_CONDUCT.md). To report a vulnerability, follow
 [SECURITY.md](SECURITY.md) rather than opening a public issue.
 
 ## License

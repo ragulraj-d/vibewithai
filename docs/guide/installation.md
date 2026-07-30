@@ -53,7 +53,7 @@ Deliberately small:
 | `typer` | CLI argument parsing |
 
 None are imported by `import vibewithai` — see
-[architecture](architecture.md#lazy-imports-at-the-package-root).
+[architecture](../architecture/overview.md#lazy-imports-at-the-package-root).
 
 ## Development install
 
@@ -72,7 +72,7 @@ pytest
 pip install --upgrade vibewithai
 ```
 
-Check [CHANGELOG.md](../CHANGELOG.md) before upgrading across a minor version.
+Check [CHANGELOG.md](../../CHANGELOG.md) before upgrading across a minor version.
 
 ## Uninstalling
 

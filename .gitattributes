@@ -1,0 +1,19 @@
+# Normalise line endings in the repository regardless of contributor platform.
+* text=auto eol=lf
+
+# Windows-native files keep their endings.
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary, so git never tries to diff or merge them.
+*.png binary
+*.jpg binary
+*.pdf binary
+*.ico binary
+
+# Excluded from the sdist and from GitHub's language statistics: they describe
+# the project rather than being the project.
+docs/**       linguist-documentation
+examples/**   linguist-documentation
+benchmarks/** linguist-documentation
+tests/golden/** linguist-generated

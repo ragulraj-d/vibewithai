@@ -25,7 +25,7 @@ credentials, then a locally running Ollama. With none of those, use
 Only a bounded, relevant slice — the file in question plus related imports and
 symbols — and only for commands that need a model. Nothing is sent for local
 analysis. Set `offline = true` to guarantee nothing leaves your machine. This is
-a data-egress decision only you can make; see [SECURITY.md](../SECURITY.md).
+a data-egress decision only you can make; see [SECURITY.md](../../SECURITY.md).
 
 ### Will it modify my files?
 
@@ -84,7 +84,7 @@ from a library call, and results are plain data.
 
 Yes. Providers implement a protocol and register with the registry; adding one
 should be a single new file plus a registry entry. See the
-[developer guide](developer-guide.md).
+[developer guide](../contributing/developer-guide.md).
 
 ### Which Python versions are supported?
 
@@ -98,4 +98,4 @@ and gate on the exit code.
 
 ### How do I report a security issue?
 
-Privately, per [SECURITY.md](../SECURITY.md) — please do not open a public issue.
+Privately, per [SECURITY.md](../../SECURITY.md) — please do not open a public issue.

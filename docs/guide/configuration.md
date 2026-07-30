@@ -32,7 +32,7 @@ Credentials resolve only from:
 3. The user-level credential store (`vibewithai login`)
 
 **Project config files are never consulted for credentials**, so a key cannot be
-committed to version control through one. See [SECURITY.md](../SECURITY.md).
+committed to version control through one. See [SECURITY.md](../../SECURITY.md).
 
 ## Project file
 

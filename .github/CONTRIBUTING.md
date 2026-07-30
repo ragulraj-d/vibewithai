@@ -134,7 +134,7 @@ python -c "import vibewithai, json; print(json.dumps(vibewithai.runtime_info(), 
 paths, so it is safe to paste publicly. Add a minimal reproduction and the full
 traceback from a `--verbose` run.
 
-For security issues, follow [SECURITY.md](SECURITY.md) instead — please don't
+For security issues, follow [SECURITY.md](../SECURITY.md) instead — please don't
 open a public issue.
 
 ## Code of Conduct

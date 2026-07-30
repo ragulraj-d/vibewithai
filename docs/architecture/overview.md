@@ -56,7 +56,7 @@ shares everything else — it is not a second pipeline.
 ## Key decisions
 
 The rationale behind each choice, including the alternatives that were tried
-first, lives in [DECISIONS.md](../DECISIONS.md). What follows is the summary.
+first, lives in [DECISIONS.md](adr/). What follows is the summary.
 
 ### Capabilities are data
 

@@ -18,6 +18,13 @@ import pytest
 from vibewithai.config import Config, reset_active_config
 from vibewithai.core.logging import ROOT_LOGGER_NAME, reset_logging
 
+#: Repository root, derived once. Tests that read checked-in files — the source
+#: tree, the README, the CI workflow — import this instead of counting `..`
+#: upwards, which silently resolves to the wrong place after a directory move.
+REPO_ROOT = Path(__file__).parent.parent
+SRC_ROOT = REPO_ROOT / "src" / "vibewithai"
+GOLDEN_ROOT = Path(__file__).parent / "golden"
+
 #: Vendor variables the credential store honours; cleared so the host
 #: environment cannot leak into assertions.
 _VENDOR_VARS = (

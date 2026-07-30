@@ -202,7 +202,7 @@ load_config(*, project_root=None, config_file=None, env=None,
             use_user_config=True, **overrides) -> Config
 ```
 
-Resolves all five layers. See [configuration](configuration.md).
+Resolves all five layers. See [configuration](../guide/configuration.md).
 
 - `Config` — frozen; `.provider_settings(name)`, `.with_overrides(**changes)`,
   `.to_dict()`, `Config.default(project_root)`
