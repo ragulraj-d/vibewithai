@@ -51,6 +51,7 @@ from vibewithai.__about__ import __version__
 if TYPE_CHECKING:  # pragma: no cover - import-time cost avoided at runtime
     from vibewithai.analysis import AnalysisReport, register_analyzer
     from vibewithai.auth import AuthResult, login, logout
+    from vibewithai.capabilities import Capabilities, Capability, ScopePolicy
     from vibewithai.commands import (
         ask,
         changelog,
@@ -183,6 +184,9 @@ _EXPORTS: Final[dict[str, str]] = {
     "discover_plugins": "vibewithai.plugins",
     "register": "vibewithai.plugins",
     "AnalysisReport": "vibewithai.analysis",
+    "Capabilities": "vibewithai.capabilities",
+    "Capability": "vibewithai.capabilities",
+    "ScopePolicy": "vibewithai.capabilities",
     "register_analyzer": "vibewithai.analysis",
     # project scanning
     "ProjectInfo": "vibewithai.scanner",
@@ -203,6 +207,8 @@ _EXPORTS: Final[dict[str, str]] = {
 __all__ = [
     "AnalysisReport",
     "AuthResult",
+    "Capabilities",
+    "Capability",
     "CommandResult",
     "Completion",
     "Config",
@@ -220,6 +226,7 @@ __all__ = [
     "ProviderError",
     "ProviderSpec",
     "RateLimitError",
+    "ScopePolicy",
     "Secret",
     "Severity",
     "SourceLocation",

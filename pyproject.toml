@@ -145,6 +145,10 @@ ignore = [
 allowed-confusables = ["–", "—", "…"]
 
 [tool.ruff.lint.per-file-ignores]
+# Examples exist to be read and run. Printing is the point, and the extra
+# ceremony a library owes its callers would only obscure them.
+"examples/**/*" = ["T201", "INP001", "D"]
+"benchmarks/**/*" = ["T201", "INP001"]
 # The TYPE_CHECKING block re-exports the public API for type checkers and IDEs;
 # those names are unused at runtime by design.
 "src/vibewithai/__init__.py" = ["F401"]

@@ -154,16 +154,16 @@ def _run(
 
     result.metrics.update(project.metrics())
     result.metrics.update(report.metrics())
-    if spec.assessment:
-        result.extend_findings(_scoped(report, target, project))
-    elif target is not None:
-        # A file-scoped informational task (explain, refactor, comment) still
-        # benefits from that file's own findings; project-wide noise does not.
+    # A task that produces a verdict carries the project's findings. One that
+    # does not carries only its target file's, because project-wide noise does
+    # not help answer a question about one file.
+    if spec.capabilities.produces_verdict or target is not None:
         result.extend_findings(_scoped(report, target, project))
 
     # Local analysis alone may be the whole answer. Skipping the model here is
     # what makes `check` free and instant on an unchanged project.
-    if not spec.needs_ai or active.offline or not _ai_available():
+    caps = spec.capabilities
+    if not caps.needs_ai or active.offline or not _ai_available():
         return _finish_locally(result, report, active, spec, offline=active.offline)
 
     context = _build_context(project, active, target, report, question)
@@ -185,7 +185,7 @@ def _run(
         return result
 
     _apply_payload(result, payload, spec, target, active, apply=apply)
-    if spec.assessment:
+    if caps.produces_verdict:
         result.derive_status(blocking=active.analysis.blocking_severity)
         result.derive_score()
     elif result.status is not Status.ERROR:
@@ -257,7 +257,7 @@ def _finish_locally(
     Returns:
         The finished result.
     """
-    if not spec.assessment:
+    if not spec.capabilities.produces_verdict:
         result.status = Status.SUCCESS if result.ok else result.status
         result.summary = (
             f"Static analysis ran, but {spec.name!r} needs an AI provider. "
@@ -284,7 +284,7 @@ def _finish_locally(
     else:
         result.summary = "No issues found by local static analysis."
 
-    if spec.needs_ai:
+    if spec.capabilities.needs_ai:
         reason = (
             "offline mode is enabled"
             if offline
@@ -351,7 +351,7 @@ def _invoke(
     system, user = spec.build(context, question)
     key = cache_key(spec.name, system, user, provider or "auto", namespace="ai")
 
-    cached = cache.get(key)
+    cached = cache.get(key) if spec.capabilities.is_cacheable else None
     if isinstance(cached, dict) and "text" in cached:
         from vibewithai.models import TokenUsage
 
@@ -385,6 +385,8 @@ def _invoke(
     completion = (
         call(manager.provider(provider)) if provider else manager.execute(call, label=spec.name)
     )
+    if not spec.capabilities.is_cacheable:
+        return completion
     cache.set(
         key,
         {
@@ -471,7 +473,7 @@ def _apply_payload(
     if notes:
         result.metadata["notes"] = [str(n) for n in notes[:10]]
 
-    if spec.produces_artifacts:
+    if spec.capabilities.produces_artifacts:
         _collect_artifacts(result, payload, config, apply=apply)
 
     ai_findings = [f for f in result.findings if f.source.startswith("ai:")]

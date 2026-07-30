@@ -20,8 +20,19 @@ Two conventions run through all of them:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final
+
+from vibewithai.capabilities import (
+    ASSESSMENT,
+    CONVERSATIONAL,
+    EXPLANATORY,
+    GENERATIVE,
+    LOCAL_ONLY,
+    Capabilities,
+    Capability,
+    ScopePolicy,
+)
 
 __all__ = ["TASKS", "TaskSpec", "task_for"]
 
@@ -93,14 +104,11 @@ class TaskSpec:
         role: System prompt establishing the model's role for this task.
         instruction: The task-specific request appended after the context.
         schema: Expected response schema.
-        needs_ai: Whether the task requires a provider at all.
-        assessment: Whether the task judges code quality. Assessments derive a
-            status and score from findings and can fail a build. Informational
-            tasks (``ask``, ``explain``, ``generate``, ...) answer a question or
-            produce a file; reporting them as "failed" because the project
-            happens to contain unrelated lint findings is meaningless, so they
-            always succeed unless execution itself failed.
-        produces_artifacts: Whether the task generates files rather than findings.
+        capabilities: What this task supports, as data. The engine branches on
+            these rather than on the task's name, so adding a command does not
+            mean editing the engine. See :mod:`vibewithai.capabilities`.
+        scope_policy: How the task's scope is resolved — always the project,
+            never the project, or inferred from the developer's question.
         temperature: Sampling temperature. Analytical tasks stay near zero;
             generative ones get a little room.
         max_output_tokens: Cap on the response size.
@@ -111,11 +119,31 @@ class TaskSpec:
     instruction: str
     role: str = _BASE_ROLE
     schema: str = _FINDINGS_SCHEMA
-    needs_ai: bool = True
-    assessment: bool = True
-    produces_artifacts: bool = False
+    capabilities: Capabilities = field(default_factory=lambda: ASSESSMENT)
+    scope_policy: ScopePolicy = ScopePolicy.ALWAYS_PROJECT
     temperature: float = 0.1
     max_output_tokens: int = 4096
+
+    # -- derived views -------------------------------------------------- #
+    #
+    # The engine reads `capabilities` directly. These three exist because they
+    # were the public shape before capabilities were introduced, and removing
+    # them would break callers for no benefit.
+
+    @property
+    def needs_ai(self) -> bool:
+        """Whether this task requires a provider."""
+        return self.capabilities.needs_ai
+
+    @property
+    def assessment(self) -> bool:
+        """Whether this task produces a pass/fail verdict and a score."""
+        return self.capabilities.produces_verdict
+
+    @property
+    def produces_artifacts(self) -> bool:
+        """Whether this task produces file content rather than findings."""
+        return self.capabilities.produces_artifacts
 
     def build(self, context: str, question: str | None = None) -> tuple[str, str]:
         """Render the system and user messages for this task.
@@ -139,6 +167,12 @@ TASKS: Final[dict[str, TaskSpec]] = {
     # -- analysis ---------------------------------------------------------- #
     "check": TaskSpec(
         name="check",
+        # Deliberately no AI capability. `check` is the flagship command and
+        # runs on every commit for many users; making it call a provider by
+        # default would put a cost on the most-used entry point. Static analysis
+        # answers it, and `review` is the AI-backed counterpart.
+        capabilities=LOCAL_ONLY | {Capability.DIFF},
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Run a full quality check over the project",
         instruction=(
             "Assess the overall health of this code. Identify correctness bugs, "
@@ -146,10 +180,11 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "cannot detect — logic errors, incorrect assumptions, race "
             "conditions, resource leaks and misuse of APIs."
         ),
-        needs_ai=False,  # static analysis alone answers this; AI refines it
     ),
     "review": TaskSpec(
         name="review",
+        capabilities=ASSESSMENT,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Review code as a senior engineer would in a pull request",
         instruction=(
             "Review this code as you would a pull request from a colleague you "
@@ -161,6 +196,8 @@ TASKS: Final[dict[str, TaskSpec]] = {
     ),
     "debug": TaskSpec(
         name="debug",
+        capabilities=ASSESSMENT,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Diagnose a bug from an error or stack trace",
         instruction=(
             "Diagnose the reported problem. Work from the evidence: identify the "
@@ -172,6 +209,8 @@ TASKS: Final[dict[str, TaskSpec]] = {
     ),
     "security": TaskSpec(
         name="security",
+        capabilities=ASSESSMENT,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Audit for security vulnerabilities",
         instruction=(
             "Audit this code for security vulnerabilities. Look for injection "
@@ -186,6 +225,8 @@ TASKS: Final[dict[str, TaskSpec]] = {
     ),
     "optimize": TaskSpec(
         name="optimize",
+        capabilities=ASSESSMENT,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Find performance problems",
         instruction=(
             "Identify real performance problems: algorithmic complexity, N+1 "
@@ -197,6 +238,8 @@ TASKS: Final[dict[str, TaskSpec]] = {
     ),
     "explain": TaskSpec(
         name="explain",
+        capabilities=EXPLANATORY,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Explain what code does and why",
         instruction=(
             "Explain this code to an engineer who is competent but new to this "
@@ -206,11 +249,12 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "info or low."
         ),
         temperature=0.2,
-        assessment=False,
     ),
     # -- transformation ----------------------------------------------------- #
     "fix": TaskSpec(
         name="fix",
+        capabilities=GENERATIVE,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Propose fixes for detected issues",
         instruction=(
             "Fix the problems in this code. For each fix, provide the complete "
@@ -219,11 +263,11 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "code that works. Preserve the existing style exactly."
         ),
         schema=_ARTIFACT_SCHEMA,
-        produces_artifacts=True,
-        assessment=False,
     ),
     "refactor": TaskSpec(
         name="refactor",
+        capabilities=GENERATIVE,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Restructure code without changing behaviour",
         instruction=(
             "Refactor this code to be clearer and easier to change, preserving "
@@ -233,12 +277,12 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "and return no artifacts rather than churning it."
         ),
         schema=_ARTIFACT_SCHEMA,
-        produces_artifacts=True,
         temperature=0.15,
-        assessment=False,
     ),
     "comment": TaskSpec(
         name="comment",
+        capabilities=GENERATIVE,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Add explanatory comments and docstrings",
         instruction=(
             "Add Google-style docstrings to public functions and classes, and "
@@ -247,12 +291,12 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "the complete file in `artifacts`. Change no logic."
         ),
         schema=_ARTIFACT_SCHEMA,
-        produces_artifacts=True,
-        assessment=False,
     ),
     # -- generation ---------------------------------------------------------- #
     "document": TaskSpec(
         name="document",
+        capabilities=GENERATIVE,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Generate API documentation",
         instruction=(
             "Write Markdown reference documentation for this code's public API. "
@@ -261,13 +305,13 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "`artifacts` under a sensible `docs/` path."
         ),
         schema=_ARTIFACT_SCHEMA,
-        produces_artifacts=True,
         temperature=0.2,
         max_output_tokens=6000,
-        assessment=False,
     ),
     "readme": TaskSpec(
         name="readme",
+        capabilities=GENERATIVE,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Generate a project README",
         instruction=(
             "Write a README.md for this project. Include what it does and why "
@@ -277,13 +321,13 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "`artifacts` as `README.md`."
         ),
         schema=_ARTIFACT_SCHEMA,
-        produces_artifacts=True,
         temperature=0.3,
         max_output_tokens=6000,
-        assessment=False,
     ),
     "test": TaskSpec(
         name="test",
+        capabilities=GENERATIVE,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Generate tests",
         instruction=(
             "Write pytest tests for this code. Cover the happy path, boundary "
@@ -294,12 +338,12 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "files in `artifacts` under `tests/`."
         ),
         schema=_ARTIFACT_SCHEMA,
-        produces_artifacts=True,
         max_output_tokens=6000,
-        assessment=False,
     ),
     "generate": TaskSpec(
         name="generate",
+        capabilities=GENERATIVE | {Capability.STREAMING},
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Generate new code from a description",
         instruction=(
             "Write the code the developer asked for. Match the project's existing "
@@ -308,14 +352,14 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "`artifacts` — no placeholders or TODOs."
         ),
         schema=_ARTIFACT_SCHEMA,
-        produces_artifacts=True,
         temperature=0.3,
         max_output_tokens=8000,
-        assessment=False,
     ),
     # -- version control ------------------------------------------------------ #
     "commit": TaskSpec(
         name="commit",
+        capabilities=GENERATIVE,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Write a commit message for staged changes",
         instruction=(
             "Write a Conventional Commits message for this diff. The subject line "
@@ -324,13 +368,13 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "the subject. Put the message in `artifacts` under `COMMIT_MSG`."
         ),
         schema=_ARTIFACT_SCHEMA,
-        produces_artifacts=True,
         temperature=0.2,
         max_output_tokens=800,
-        assessment=False,
     ),
     "changelog": TaskSpec(
         name="changelog",
+        capabilities=GENERATIVE,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Generate a changelog from commit history",
         instruction=(
             "Write a Keep a Changelog entry from these commits. Group by Added, "
@@ -339,13 +383,13 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "implementation. Return it in `artifacts` as `CHANGELOG_ENTRY.md`."
         ),
         schema=_ARTIFACT_SCHEMA,
-        produces_artifacts=True,
         temperature=0.2,
-        assessment=False,
     ),
     # -- conversational -------------------------------------------------------- #
     "ask": TaskSpec(
         name="ask",
+        capabilities=CONVERSATIONAL,
+        scope_policy=ScopePolicy.INFERRED,
         summary="Ask a question about the project",
         instruction=(
             "Answer the developer's question about this codebase. Be direct and "
@@ -354,10 +398,11 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "information you would need."
         ),
         temperature=0.2,
-        assessment=False,
     ),
     "chat": TaskSpec(
         name="chat",
+        capabilities=CONVERSATIONAL,
+        scope_policy=ScopePolicy.INFERRED,
         summary="Discuss the project conversationally",
         instruction=(
             "Discuss the developer's message in the context of this project. Give "
@@ -365,10 +410,11 @@ TASKS: Final[dict[str, TaskSpec]] = {
             "generic best practice."
         ),
         temperature=0.4,
-        assessment=False,
     ),
     "deploy": TaskSpec(
         name="deploy",
+        capabilities=ASSESSMENT,
+        scope_policy=ScopePolicy.ALWAYS_PROJECT,
         summary="Review deployment readiness",
         instruction=(
             "Assess whether this project is ready to deploy to production. Check "

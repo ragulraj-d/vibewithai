@@ -26,8 +26,8 @@ def main() -> None:
     imports = [_timed([sys.executable, "-c", "import vibewithai"], root) for _ in range(5)]
     cold = _timed([sys.executable, "-m", "vibewithai.cli", "check", "--offline"], root)
     cached = _timed([sys.executable, "-m", "vibewithai.cli", "check", "--offline"], root)
-    print(f"import median: {statistics.median(imports) * 1000:.1f} ms")  # noqa: T201
-    print(f"offline check: cold {cold:.3f}s; cached {cached:.3f}s")  # noqa: T201
+    print(f"import median: {statistics.median(imports) * 1000:.1f} ms")
+    print(f"offline check: cold {cold:.3f}s; cached {cached:.3f}s")
 
 
 if __name__ == "__main__":

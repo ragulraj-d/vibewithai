@@ -9,4 +9,4 @@ def average(values: list[float]) -> float:
 
 
 if __name__ == "__main__":
-    print(average([1.0, 2.0, 3.0]))  # noqa: T201
+    print(average([1.0, 2.0, 3.0]))
