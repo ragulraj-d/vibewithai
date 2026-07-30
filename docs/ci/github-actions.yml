@@ -1,0 +1,110 @@
+# vibewithai in GitHub Actions.
+#
+# Three ways to surface findings, in increasing order of integration effort.
+# Pick one — running all three would report the same problems three times.
+#
+# Copy into .github/workflows/quality.yml and adjust as needed.
+
+name: Quality
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Inline annotations. No token, no permissions, no upload. Findings appear
+  #    on the diff of the pull request. Start here.
+  # ---------------------------------------------------------------------------
+  annotate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: pip install "vibewithai[analysis]"
+
+      # `|| true` so annotations are printed even when the gate fails; the
+      # dedicated gate step below decides whether the build goes red.
+      - name: Annotate findings
+        run: vibewithai check --format github || true
+
+      - name: Quality gate
+        run: vibewithai check --fail-on high
+
+  # ---------------------------------------------------------------------------
+  # 2. Code Scanning. Findings land in the Security tab, are tracked across runs
+  #    and are annotated on the diff. Needs `security-events: write`.
+  # ---------------------------------------------------------------------------
+  code-scanning:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: pip install "vibewithai[analysis]"
+
+      # Never gated here: an upload that is skipped because the gate failed
+      # leaves the Security tab showing yesterday's findings forever.
+      - name: Analyse
+        run: vibewithai check --format sarif > results.sarif
+        continue-on-error: true
+
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: results.sarif
+
+  # ---------------------------------------------------------------------------
+  # 3. Test report. Quality findings appear beside failing tests.
+  # ---------------------------------------------------------------------------
+  test-report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: pip install "vibewithai[analysis]"
+
+      - name: Analyse
+        run: vibewithai check --format junit > vibewithai-junit.xml
+        continue-on-error: true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-report
+          path: vibewithai-junit.xml
+
+  # ---------------------------------------------------------------------------
+  # AI review on pull requests. Optional: needs a provider key, and costs money
+  # per run, so it is scoped to the changed files rather than the whole project.
+  # ---------------------------------------------------------------------------
+  ai-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: pip install "vibewithai[analysis]"
+
+      - name: Review changed files
+        env:
+          VIBEWITHAI_OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          # Ignore any developer's personal defaults so the run is reproducible.
+          VIBEWITHAI_LOG_FORMAT: json
+        run: vibewithai review --changed-only --format github || true

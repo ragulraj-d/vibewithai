@@ -178,7 +178,12 @@ ProjectOpt = Annotated[
     Path | None, typer.Option("--project-root", "-C", help="Project directory to analyse.")
 ]
 FormatOpt = Annotated[
-    str, typer.Option("--format", "-f", help="Output: terminal, json, markdown or html.")
+    str,
+    typer.Option(
+        "--format",
+        "-f",
+        help="Output: terminal, json, markdown, html, sarif, junit or github.",
+    ),
 ]
 FailOnOpt = Annotated[
     str | None,
@@ -362,13 +367,14 @@ def review(
     offline: OfflineOpt = False,
     provider: ProviderOpt = None,
     details: DetailsOpt = False,
+    changed_only: ChangedOnlyOpt = False,
 ) -> None:
     """Review code the way a senior engineer would in a pull request."""
     from vibewithai.commands import review as run
 
-    _emit(
-        run(target, config=_scope(project_root, fail_on, offline), provider=provider), fmt, details
-    )
+    config = _scope(project_root, fail_on, offline)
+    paths = _changed_paths(config.project_root) if changed_only else None
+    _emit(run(target, config=config, provider=provider, paths=paths), fmt, details)
 
 
 @app.command()
@@ -380,13 +386,14 @@ def security(
     offline: OfflineOpt = False,
     provider: ProviderOpt = None,
     details: DetailsOpt = False,
+    changed_only: ChangedOnlyOpt = False,
 ) -> None:
     """Audit the project for security vulnerabilities."""
     from vibewithai.commands import security as run
 
-    _emit(
-        run(target, config=_scope(project_root, fail_on, offline), provider=provider), fmt, details
-    )
+    config = _scope(project_root, fail_on, offline)
+    paths = _changed_paths(config.project_root) if changed_only else None
+    _emit(run(target, config=config, provider=provider, paths=paths), fmt, details)
 
 
 @app.command()

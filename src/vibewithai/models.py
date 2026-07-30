@@ -580,6 +580,10 @@ class CommandResult:
         Returns:
             The resulting :attr:`status`.
         """
+        # Recorded so renderers apply the same threshold the verdict used.
+        # A JUnit report that failed different findings than the exit code did
+        # is worse than no report: it makes the gate look arbitrary.
+        self.metadata["blocking_severity"] = blocking.value
         if self.status is Status.ERROR:
             return self.status
         highest = self.highest_severity

@@ -1,6 +1,7 @@
 """Render a :class:`~vibewithai.models.CommandResult` in various formats.
 
-Four renderers ship: terminal (via ``rich``), JSON, Markdown and HTML. They are
+Seven renderers ship: terminal (via ``rich``), JSON, Markdown and HTML for
+people, and SARIF, JUnit XML and GitHub workflow commands for pipelines. They are
 plain functions over the result object, which is the point of returning
 structured data — the same run feeds a developer's terminal, a CI artifact, a
 PR comment and a dashboard without re-running anything.
@@ -17,11 +18,21 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Final
 
 from vibewithai.models import CommandResult, Finding, Severity, Status
+from vibewithai.reports_ci import render_github, render_junit, render_sarif
 
 if TYPE_CHECKING:
     from rich.console import Console
 
-__all__ = ["FORMATS", "render", "render_html", "render_json", "render_markdown"]
+__all__ = [
+    "FORMATS",
+    "render",
+    "render_github",
+    "render_html",
+    "render_json",
+    "render_junit",
+    "render_markdown",
+    "render_sarif",
+]
 
 #: Colour per severity, shared by the terminal and HTML renderers so a report
 #: reads the same in both.
@@ -350,6 +361,12 @@ FORMATS: Final[dict[str, Callable[[CommandResult], str]]] = {
     "markdown": render_markdown,
     "md": render_markdown,
     "html": render_html,
+    # Formats a CI system already understands, so findings land in the Security
+    # tab, the test report and the pull request without an integration.
+    "sarif": render_sarif,
+    "junit": render_junit,
+    "junit-xml": render_junit,
+    "github": render_github,
 }
 
 
@@ -358,7 +375,8 @@ def render(result: CommandResult, fmt: str) -> str:
 
     Args:
         result: The result to render.
-        fmt: One of ``json``, ``markdown``, ``md`` or ``html``.
+        fmt: One of ``json``, ``markdown``, ``md``, ``html``, ``sarif``,
+            ``junit`` or ``github``.
 
     Returns:
         The rendered text.

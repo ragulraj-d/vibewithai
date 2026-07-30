@@ -106,6 +106,7 @@ def review(
     provider: str | None = None,
     model: str | None = None,
     temperature: float | None = None,
+    paths: Sequence[Path | str] | None = None,
 ) -> CommandResult:
     """Review code the way a senior engineer would in a pull request.
 
@@ -115,6 +116,8 @@ def review(
         provider: Force a specific AI provider.
         model: Override the model for this call.
         temperature: Override sampling temperature for this call.
+        paths: Restrict the scan to these project-relative paths. Reviewing only
+            what changed is what makes a per-pull-request review affordable.
 
     Returns:
         Findings about correctness, edge cases, error handling and API design.
@@ -126,6 +129,7 @@ def review(
         provider=provider,
         model=model,
         temperature=temperature,
+        paths=paths,
     )
 
 
@@ -136,6 +140,7 @@ def security(
     provider: str | None = None,
     model: str | None = None,
     temperature: float | None = None,
+    paths: Sequence[Path | str] | None = None,
 ) -> CommandResult:
     """Audit for security vulnerabilities.
 
@@ -149,6 +154,7 @@ def security(
         provider: Force a specific AI provider.
         model: Override the model for this call.
         temperature: Override sampling temperature for this call.
+        paths: Restrict the scan to these project-relative paths.
 
     Returns:
         Security findings, most severe first.
@@ -160,6 +166,7 @@ def security(
         provider=provider,
         model=model,
         temperature=temperature,
+        paths=paths,
     )
 
 
