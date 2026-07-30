@@ -816,75 +816,40 @@ def logout(
 
 
 @app.command()
-def doctor() -> None:
-    """Diagnose the installation and report anything that needs attention."""
-    import os
-    import stat as stat_module
+def doctor(fmt: FormatOpt = "terminal") -> None:
+    """Diagnose the installation and report anything that needs attention.
 
-    from vibewithai.config import CredentialStore, cache_dir, credentials_file, find_project_config
-    from vibewithai.core import runtime_info
-    from vibewithai.core.runtime import MINIMUM_PYTHON
+    Exits non-zero when something is actually broken, so `vibewithai doctor`
+    works as a container health check. A missing optional analyzer is reported
+    but does not fail: the SDK still works without it.
+    """
+    from vibewithai.diagnostics import doctor as diagnose
+
+    report = diagnose()
+
+    if fmt not in {"terminal", "text", ""}:
+        sys.stdout.write(json.dumps(report.to_dict(), indent=2) + "\n")
+        sys.stdout.flush()
+        raise typer.Exit(code=0 if report.usable else 2)
 
     out.print("[bold]vibewithai doctor[/]\n")
-    data = runtime_info()
-    problems: list[str] = []
+    for check in report.checks:
+        mark = (
+            "[green]✓[/]"
+            if check.ok
+            else ("[red]✗[/]" if check.severity == "error" else "[yellow]![/]")
+        )
+        out.print(f"  {mark} {check.name:<18} {check.detail}")
 
-    def report(ok: bool, label: str, detail: str, fix_hint: str = "") -> None:
-        out.print(f"  {'[green]✓[/]' if ok else '[yellow]![/]'} {label:<18} {detail}")
-        if not ok and fix_hint:
-            problems.append(fix_hint)
-
-    report(
-        sys.version_info[:2] >= MINIMUM_PYTHON,
-        "python",
-        str(data["python"]),
-        f"upgrade to Python {'.'.join(map(str, MINIMUM_PYTHON))} or newer",
-    )
-
-    backends = data["optional_backends"]
-    missing = [name for name, ok in backends.items() if not ok]
-    report(
-        not missing,
-        "analyzers",
-        ", ".join(n for n, ok in backends.items() if ok) or "none",
-        f"pip install 'vibewithai[analysis]'  (missing: {', '.join(missing)})",
-    )
-
-    configured = CredentialStore().providers()
-    report(
-        bool(configured),
-        "credentials",
-        ", ".join(configured) if configured else "none configured",
-        "run `vibewithai init`, or set VIBEWITHAI_<PROVIDER>_API_KEY",
-    )
-
-    project_config = find_project_config()
-    report(True, "project config", str(project_config) if project_config else "using defaults")
-
-    cache_path = cache_dir()
-    try:
-        cache_path.mkdir(parents=True, exist_ok=True)
-        writable = os.access(cache_path, os.W_OK)
-    except OSError:
-        writable = False
-    report(
-        writable,
-        "cache",
-        str(cache_path),
-        f"make {cache_path} writable, or set VIBEWITHAI_CACHE_DIR",
-    )
-
-    creds = credentials_file()
-    if creds.exists():
-        mode = stat_module.S_IMODE(creds.stat().st_mode)
-        report(mode == _OWNER_ONLY, "credential perms", oct(mode), f"chmod 600 {creds}")
-
+    problems = [c for c in report.failures if c.remediation]
     if problems:
         out.print("\n[bold]To fix[/]")
-        for item in problems:
-            out.print(f"  [cyan]→[/] {item}")
+        for check in problems:
+            out.print(f"  [cyan]→[/] {check.remediation}")
     else:
         out.print("\n[green]Everything looks good.[/]")
+
+    raise typer.Exit(code=0 if report.usable else 2)
 
 
 @app.command()

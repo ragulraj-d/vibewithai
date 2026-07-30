@@ -177,6 +177,9 @@ allowed-confusables = ["–", "—", "…"]
 # parameter is a distinct named option, and bundling them would hide them.
 "src/vibewithai/providers/streaming.py" = ["PLR0913"]
 "src/vibewithai/commands/streaming.py" = ["PLR0913"]
+# One keyword per extension kind. A plugin author reads this signature to learn
+# what can be extended, which an options object would hide.
+"src/vibewithai/plugins.py" = ["PLR0913"]
 "tests/**/*" = [
   "A004", "ANN", "ARG", "D", "EM", "FBT", "PLR2004",
   "S101", "S105", "S106", "S108", "SLF", "TRY", "UP031",
