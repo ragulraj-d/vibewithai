@@ -54,3 +54,65 @@ def test_rejects_an_unknown_format(result: CommandResult) -> None:
     """Typos should not silently yield a misleading report."""
     with pytest.raises(ValidationError, match="unknown format"):
         render(result, "pdf")
+
+
+class TestRichMarkupIsNotEatenByTheRenderer:
+    """Square brackets are ordinary in data and are style syntax to rich.
+
+    `pip install 'vibewithai[analysis]'` rendered as `pip install 'vibewithai'`
+    — advice that runs and does nothing. Everything a renderer interpolates
+    comes from outside this module, so all of it is escaped.
+    """
+
+    def _rendered(self, result) -> str:
+        import io
+
+        from rich.console import Console
+
+        from vibewithai.reports import render_terminal
+
+        buffer = io.StringIO()
+        render_terminal(result, Console(file=buffer, width=200, soft_wrap=True), verbose=True)
+        return buffer.getvalue()
+
+    def test_a_bracketed_finding_title_survives(self):
+        from vibewithai.models import CommandResult, Finding, Severity
+
+        result = CommandResult(command="check")
+        result.add_finding(Finding(title="Install vibewithai[analysis]", severity=Severity.HIGH))
+        assert "vibewithai[analysis]" in self._rendered(result)
+
+    def test_a_bracketed_warning_survives(self):
+        from vibewithai.models import CommandResult
+
+        result = CommandResult(command="check")
+        result.add_warning("Install them with: pip install 'vibewithai[analysis]'")
+        assert "vibewithai[analysis]" in self._rendered(result)
+
+    def test_a_bracketed_summary_survives(self):
+        from vibewithai.models import CommandResult
+
+        result = CommandResult(command="check", summary="Run pip install 'vibewithai[analysis]'")
+        assert "vibewithai[analysis]" in self._rendered(result)
+
+    def test_a_bracketed_remediation_survives(self):
+        from vibewithai.models import CommandResult, Status
+
+        result = CommandResult(command="check", status=Status.ERROR)
+        result.error = {
+            "code": "missing",
+            "message": "Backends are missing.",
+            "remediation": "pip install 'vibewithai[analysis]'",
+        }
+        assert "vibewithai[analysis]" in self._rendered(result)
+
+    def test_the_doctor_remediation_survives(self):
+        from typer.testing import CliRunner
+
+        from vibewithai.cli import app
+
+        output = CliRunner().invoke(app, ["doctor"]).output
+        # Only meaningful when a backend is actually missing; when all are
+        # installed there is nothing to render, and nothing to get wrong.
+        if "missing:" in output:
+            assert "vibewithai[analysis]" in output

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/ragulraj-d/vibewithai/security/advisories/new
+    about: Report privately so a fix can ship before the problem is public.
+  - name: Question or usage help
+    url: https://github.com/ragulraj-d/vibewithai/discussions
+    about: Ask here rather than opening an issue.

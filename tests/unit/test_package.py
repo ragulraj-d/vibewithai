@@ -147,3 +147,44 @@ class TestConsoleScript:
         )
         assert result.returncode == 0, result.stderr
         assert vibewithai.__version__ in result.stdout
+
+
+class TestPackagingClaims:
+    """A classifier nothing tests is a promise to users nobody checked."""
+
+    def test_every_claimed_python_version_is_in_the_ci_matrix(self):
+        import re
+        import tomllib
+        from pathlib import Path
+
+        root = Path(__file__).parent.parent.parent
+        metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+        claimed = {
+            c.rsplit(" :: ", 1)[1]
+            for c in metadata["project"]["classifiers"]
+            if c.startswith("Programming Language :: Python :: 3.")
+        }
+
+        workflow = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        line = next(ln for ln in workflow.splitlines() if "python-version: [" in ln)
+        tested = set(re.findall(r'"([\d.]+)"', line))
+
+        assert claimed <= tested, f"claimed but never tested: {sorted(claimed - tested)}"
+
+    def test_the_declared_minimum_matches_the_runtime_guard(self):
+        import tomllib
+        from pathlib import Path
+
+        from vibewithai.core.runtime import MINIMUM_PYTHON
+
+        root = Path(__file__).parent.parent.parent
+        metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+        declared = metadata["project"]["requires-python"].lstrip(">=")
+        assert declared == ".".join(map(str, MINIMUM_PYTHON))
+
+    def test_the_version_is_a_release_version(self):
+        import vibewithai
+
+        # Guards against shipping a dev or local-version suffix to the index.
+        assert "+" not in vibewithai.__version__
+        assert "dev" not in vibewithai.__version__

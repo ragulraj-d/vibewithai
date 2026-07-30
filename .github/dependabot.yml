@@ -1,0 +1,36 @@
+version: 2
+updates:
+  # Runtime and development dependencies. Grouped so a routine week is one pull
+  # request to review rather than six.
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      dev-dependencies:
+        patterns:
+          - "black"
+          - "mypy"
+          - "pytest*"
+          - "coverage*"
+          - "respx"
+      analysis-backends:
+        patterns:
+          - "bandit"
+          - "libcst"
+          - "radon"
+          - "ruff"
+    labels:
+      - "dependencies"
+
+  # Pinned action SHAs go stale silently and are a supply-chain surface.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    labels:
+      - "dependencies"
+      - "ci"

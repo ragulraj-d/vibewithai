@@ -1,0 +1,22 @@
+# Default owner for everything.
+*                       @ragulraj-d
+
+# The engine, the capability registry and the router are what keep twenty
+# commands on one pipeline. Changes here affect every command at once.
+/src/vibewithai/commands/engine.py   @ragulraj-d
+/src/vibewithai/capabilities.py      @ragulraj-d
+/src/vibewithai/routing.py           @ragulraj-d
+
+# Credential handling and the write path. A mistake here is not recoverable by
+# the user.
+/src/vibewithai/config/secrets.py    @ragulraj-d
+/src/vibewithai/utils/fs.py          @ragulraj-d
+/src/vibewithai/core/logging.py      @ragulraj-d
+/SECURITY.md                         @ragulraj-d
+
+# Output shapes people parse.
+/tests/golden/                       @ragulraj-d
+
+# Anything that can publish.
+/.github/workflows/                  @ragulraj-d
+/pyproject.toml                      @ragulraj-d

@@ -57,6 +57,26 @@ _STATUS_COLOURS: Final[dict[Status, str]] = {
 _DISPLAY_LIMIT: Final = 40
 
 
+def _plain(text: str) -> str:
+    """Escape text so rich renders it literally.
+
+    Everything a renderer interpolates — finding titles, model summaries,
+    remediation hints — is data from outside this module, and square brackets
+    are ordinary in all of it. Rich reads them as style tags and silently
+    deletes them, which turned `pip install 'vibewithai[analysis]'` into
+    `pip install 'vibewithai'` — advice that runs and does not work.
+
+    Args:
+        text: Arbitrary text.
+
+    Returns:
+        The same text, safe to pass to a rich console.
+    """
+    from rich.markup import escape
+
+    return escape(text)
+
+
 def render_json(result: CommandResult, *, indent: int | None = 2) -> str:
     """Render a result as JSON.
 
@@ -271,7 +291,7 @@ def _print_header(result: CommandResult, console: Console) -> None:
     header = f"[bold {colour}]{result.status.value.upper()}[/] · {result.command}"
     if result.score is not None:
         header += f" · score [bold]{result.score}[/]/100"
-    console.print(Panel(result.summary or "no summary", title=header, border_style=colour))
+    console.print(Panel(_plain(result.summary) or "no summary", title=header, border_style=colour))
 
 
 def _print_findings(result: CommandResult, console: Console, *, verbose: bool) -> None:
@@ -287,11 +307,11 @@ def _print_findings(result: CommandResult, console: Console, *, verbose: bool) -
     table.add_column("issue", overflow="fold")
     for finding in _ordered(result)[:_DISPLAY_LIMIT]:
         style = _COLOURS[finding.severity]
-        detail = f"\n[dim]{finding.detail[:200]}[/]" if verbose and finding.detail else ""
+        detail = f"\n[dim]{_plain(finding.detail[:200])}[/]" if verbose and finding.detail else ""
         table.add_row(
             f"[{style}]{finding.severity.value}[/]",
-            str(finding.location or "—"),
-            f"{finding.title}{detail}",
+            _plain(str(finding.location or "—")),
+            f"{_plain(finding.title)}{detail}",
         )
     console.print(table)
     if len(result.findings) > _DISPLAY_LIMIT:
@@ -304,7 +324,7 @@ def _print_suggestions(result: CommandResult, console: Console) -> None:
         return
     console.print("\n[bold]Suggestions[/]")
     for suggestion in result.suggestions:
-        console.print(f"  [cyan]•[/] {suggestion.title} [dim]({suggestion.effort})[/]")
+        console.print(f"  [cyan]•[/] {_plain(suggestion.title)} [dim]({suggestion.effort})[/]")
 
 
 def _print_artifacts(result: CommandResult, console: Console) -> None:
@@ -313,7 +333,7 @@ def _print_artifacts(result: CommandResult, console: Console) -> None:
         return
     console.print("\n[bold]Generated files[/]")
     for path, content in result.artifacts.items():
-        console.print(f"  [green]•[/] {path} [dim]({len(content.splitlines())} lines)[/]")
+        console.print(f"  [green]•[/] {_plain(path)} [dim]({len(content.splitlines())} lines)[/]")
     if not result.metadata.get("artifacts_written"):
         console.print("[dim]  Not written. Re-run with --yes to apply.[/]")
 
@@ -322,8 +342,8 @@ def _print_error(result: CommandResult, console: Console) -> None:
     """Print the error and its remediation hint."""
     if not result.error:
         return
-    console.print(f"\n[bold red]error[/] {result.error.get('message')}")
-    console.print(f"[dim]hint:[/] {result.error.get('remediation')}")
+    console.print(f"\n[bold red]error[/] {_plain(str(result.error.get('message', '')))}")
+    console.print(f"[dim]hint:[/] {_plain(str(result.error.get('remediation', '')))}")
 
 
 def _print_warnings(result: CommandResult, console: Console) -> None:
@@ -332,7 +352,7 @@ def _print_warnings(result: CommandResult, console: Console) -> None:
         return
     console.print()
     for warning in result.warnings:
-        console.print(f"[yellow]![/] [dim]{warning}[/]")
+        console.print(f"[yellow]![/] [dim]{_plain(warning)}[/]")
 
 
 def _footer_parts(result: CommandResult) -> list[str]:

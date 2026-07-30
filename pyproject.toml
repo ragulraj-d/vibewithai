@@ -5,14 +5,25 @@ build-backend = "hatchling.build"
 [project]
 name = "vibewithai"
 dynamic = ["version"]
-description = "AI-powered engineering assistant embedded directly in your Python projects."
+description = "The intelligent developer SDK for Python — AI that performs engineering tasks, not a chat wrapper."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
 authors = [{ name = "ragulraj-d", email = "raguldhamu007@gmail.com" }]
-keywords = ["ai", "llm", "code-review", "static-analysis", "developer-tools", "refactoring"]
+keywords = [
+  "ai",
+  "llm",
+  "code-review",
+  "static-analysis",
+  "developer-tools",
+  "refactoring",
+  "sarif",
+  "code-quality",
+  "security",
+  "sdk",
+]
 classifiers = [
-  "Development Status :: 4 - Beta",
+  "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "License :: OSI Approved :: MIT License",
@@ -22,8 +33,11 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Software Development :: Quality Assurance",
   "Topic :: Software Development :: Testing",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Topic :: Security",
   "Typing :: Typed",
 ]
 dependencies = [
@@ -57,6 +71,8 @@ Documentation = "https://github.com/ragulraj-d/vibewithai/tree/main/docs"
 Repository = "https://github.com/ragulraj-d/vibewithai"
 Changelog = "https://github.com/ragulraj-d/vibewithai/blob/main/CHANGELOG.md"
 Issues = "https://github.com/ragulraj-d/vibewithai/issues"
+"Design decisions" = "https://github.com/ragulraj-d/vibewithai/blob/main/DECISIONS.md"
+"Security policy" = "https://github.com/ragulraj-d/vibewithai/blob/main/SECURITY.md"
 
 [project.scripts]
 vibewithai = "vibewithai.cli:main"
@@ -68,7 +84,25 @@ path = "src/vibewithai/__about__.py"
 packages = ["src/vibewithai"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/vibewithai", "tests", "docs", "README.md", "LICENSE", "CHANGELOG.md"]
+# An sdist must be enough to build and test from. Everything a contributor needs
+# to understand *why* the code is shaped this way ships too, because that is the
+# part they cannot reconstruct from the source.
+include = [
+  "src/vibewithai",
+  "tests",
+  "docs",
+  "scripts",
+  "README.md",
+  "LICENSE",
+  "CHANGELOG.md",
+  "SECURITY.md",
+  "DECISIONS.md",
+  "CONTRIBUTING.md",
+  "CODE_OF_CONDUCT.md",
+]
+# The rendered PDF is a build artifact of the Markdown that sits beside it, and
+# it is three quarters of the sdist by size.
+exclude = ["docs/*.pdf"]
 
 # --------------------------------------------------------------------------- #
 # Tooling

@@ -1,0 +1,72 @@
+name: Bug report
+description: Something behaves differently from what is documented.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this.
+
+        **If this is a security issue, do not open an issue here** — follow
+        [SECURITY.md](https://github.com/ragulraj-d/vibewithai/blob/main/SECURITY.md)
+        instead, so a fix can ship before the problem is public.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what you got instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: >
+        The smallest command or snippet that shows it. A failing example we can
+        run is worth more than a description of one.
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `vibewithai doctor --format json`
+      description: >
+        This reports your Python version, installed analyzers, cache
+        writability and provider health. It contains no credentials — keys are
+        redacted before they reach any output.
+      render: json
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: vibewithai version
+      placeholder: "1.0.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did you hit this?
+      options:
+        - Python API
+        - Command line
+        - CI pipeline
+        - Both API and CLI
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output
+      description: >
+        Run with `--verbose` if you can. Credentials are redacted automatically,
+        but please skim before pasting.
+      render: shell

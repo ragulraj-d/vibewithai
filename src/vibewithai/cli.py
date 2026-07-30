@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Annotated, NoReturn
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -299,10 +300,10 @@ def _emit_stream(
 def _fail_result(result: CommandResult) -> None:
     """Print a failed result's error to stderr."""
     error = result.error or {}
-    err.print(f"[red]Error:[/red] {error.get('message', result.summary)}")
+    err.print(f"[red]Error:[/red] {escape(str(error.get('message', result.summary)))}")
     remediation = error.get("remediation")
     if remediation:
-        err.print(f"[dim]{remediation}[/dim]")
+        err.print(f"[dim]{escape(str(remediation))}[/dim]")
 
 
 # --------------------------------------------------------------------------- #
@@ -839,13 +840,13 @@ def doctor(fmt: FormatOpt = "terminal") -> None:
             if check.ok
             else ("[red]✗[/]" if check.severity == "error" else "[yellow]![/]")
         )
-        out.print(f"  {mark} {check.name:<18} {check.detail}")
+        out.print(f"  {mark} {check.name:<18} {escape(check.detail)}")
 
     problems = [c for c in report.failures if c.remediation]
     if problems:
         out.print("\n[bold]To fix[/]")
         for check in problems:
-            out.print(f"  [cyan]→[/] {check.remediation}")
+            out.print(f"  [cyan]→[/] {escape(check.remediation)}")
     else:
         out.print("\n[green]Everything looks good.[/]")
 

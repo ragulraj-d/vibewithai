@@ -1,0 +1,38 @@
+name: Feature request
+description: Suggest something the library should do.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: >
+        Describe the situation, not the solution. The best feature requests
+        explain a workflow that is currently painful; that often has a better
+        answer than the one either of us thought of first.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like it to do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you tried instead?
+      description: Existing commands, flags, or other tools.
+
+  - type: checkboxes
+    id: principles
+    attributes:
+      label: Fit
+      description: >
+        See [DECISIONS.md](https://github.com/ragulraj-d/vibewithai/blob/main/DECISIONS.md).
+        Not a barrier — just a prompt to think about, and useful context for us.
+      options:
+        - label: This does not require the engine to know about a specific command
+        - label: This works, or degrades sensibly, with no AI provider configured

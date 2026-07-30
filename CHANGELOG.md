@@ -75,6 +75,10 @@ change to any output shape is a deliberate, visible decision.
 - **`EventBus.subscribe` rejected plain callables** that the module-level
   `subscribe` accepted, failing on the first event and reporting the caller's
   mistake as a broken sink.
+- **Square brackets were deleted from terminal output.** Rich read them as style
+  tags, so `pip install 'vibewithai[analysis]'` was rendered as
+  `pip install 'vibewithai'` — advice that runs and does nothing. Every value a
+  renderer interpolates is now escaped.
 
 ### Changed
 
