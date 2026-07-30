@@ -12,7 +12,7 @@ raises for ordinary failure; inspect ``result.error`` instead.
 from __future__ import annotations
 
 import subprocess
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, overload
 
 from vibewithai.commands.engine import execute_task
 from vibewithai.core.logging import get_logger
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from vibewithai.config import Config
+    from vibewithai.session import ChatSession
 
 __all__ = [
     "ask",
@@ -82,6 +83,8 @@ def check(
         target: File to check. ``None`` checks the whole project.
         config: Active configuration. Loaded if omitted.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
         paths: Optional project-relative paths to scan instead of the whole project.
 
     Returns:
@@ -99,6 +102,8 @@ def review(
     *,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Review code the way a senior engineer would in a pull request.
 
@@ -106,11 +111,20 @@ def review(
         target: File to review. ``None`` reviews the whole project.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         Findings about correctness, edge cases, error handling and API design.
     """
-    return execute_task("review", target=target, config=config, provider=provider)
+    return execute_task(
+        "review",
+        target=target,
+        config=config,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+    )
 
 
 def security(
@@ -118,6 +132,8 @@ def security(
     *,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Audit for security vulnerabilities.
 
@@ -129,11 +145,20 @@ def security(
         target: File to audit. ``None`` audits the whole project.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         Security findings, most severe first.
     """
-    return execute_task("security", target=target, config=config, provider=provider)
+    return execute_task(
+        "security",
+        target=target,
+        config=config,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+    )
 
 
 def optimize(
@@ -141,6 +166,8 @@ def optimize(
     *,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Find performance problems worth fixing.
 
@@ -148,11 +175,20 @@ def optimize(
         target: File to analyse. ``None`` analyses the whole project.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         Findings about algorithmic complexity, redundant work and I/O patterns.
     """
-    return execute_task("optimize", target=target, config=config, provider=provider)
+    return execute_task(
+        "optimize",
+        target=target,
+        config=config,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+    )
 
 
 def explain(
@@ -160,6 +196,8 @@ def explain(
     *,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Explain what a piece of code does and why.
 
@@ -167,11 +205,20 @@ def explain(
         target: File to explain.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         A result whose ``summary`` holds the explanation.
     """
-    return execute_task("explain", target=target, config=config, provider=provider)
+    return execute_task(
+        "explain",
+        target=target,
+        config=config,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+    )
 
 
 def debug(
@@ -181,6 +228,8 @@ def debug(
     traceback: str | None = None,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Diagnose a bug from an error message or stack trace.
 
@@ -191,6 +240,8 @@ def debug(
             names the actual call path rather than a guessed one.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         A result whose ``summary`` gives the likely root cause and fix.
@@ -208,6 +259,8 @@ def debug(
         question=error,
         config=config,
         provider=provider,
+        model=model,
+        temperature=temperature,
         extra_context=extra,
     )
 
@@ -216,6 +269,8 @@ def deploy(
     *,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Assess production readiness.
 
@@ -226,11 +281,15 @@ def deploy(
     Args:
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         Findings ordered by production impact.
     """
-    return execute_task("deploy", config=config, provider=provider)
+    return execute_task(
+        "deploy", config=config, provider=provider, model=model, temperature=temperature
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -244,6 +303,8 @@ def fix(
     apply: bool = False,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Propose fixes for detected problems.
 
@@ -256,6 +317,8 @@ def fix(
         apply: Write the fixes to disk.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         A result whose ``artifacts`` map paths to corrected file contents.
@@ -265,7 +328,15 @@ def fix(
         >>> print(result.artifacts["src/app.py"])        # doctest: +SKIP
         >>> vibewithai.fix("src/app.py", apply=True)     # doctest: +SKIP
     """
-    return execute_task("fix", target=target, config=config, apply=apply, provider=provider)
+    return execute_task(
+        "fix",
+        target=target,
+        config=config,
+        apply=apply,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+    )
 
 
 def refactor(
@@ -274,6 +345,8 @@ def refactor(
     apply: bool = False,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Restructure code for clarity without changing behaviour.
 
@@ -282,11 +355,21 @@ def refactor(
         apply: Write the result to disk.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         A result whose ``artifacts`` hold the refactored file.
     """
-    return execute_task("refactor", target=target, config=config, apply=apply, provider=provider)
+    return execute_task(
+        "refactor",
+        target=target,
+        config=config,
+        apply=apply,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+    )
 
 
 def comment(
@@ -295,6 +378,8 @@ def comment(
     apply: bool = False,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Add docstrings and explanatory comments.
 
@@ -303,11 +388,21 @@ def comment(
         apply: Write the result to disk.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         A result whose ``artifacts`` hold the annotated file.
     """
-    return execute_task("comment", target=target, config=config, apply=apply, provider=provider)
+    return execute_task(
+        "comment",
+        target=target,
+        config=config,
+        apply=apply,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -321,6 +416,8 @@ def document(
     apply: bool = False,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Generate API reference documentation.
 
@@ -329,11 +426,21 @@ def document(
         apply: Write the documentation to disk.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         A result whose ``artifacts`` hold Markdown documentation.
     """
-    return execute_task("document", target=target, config=config, apply=apply, provider=provider)
+    return execute_task(
+        "document",
+        target=target,
+        config=config,
+        apply=apply,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+    )
 
 
 def readme(
@@ -341,6 +448,8 @@ def readme(
     apply: bool = False,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Generate a project README.
 
@@ -348,11 +457,20 @@ def readme(
         apply: Write ``README.md`` to disk. An existing README is backed up.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         A result whose ``artifacts["README.md"]`` holds the generated content.
     """
-    return execute_task("readme", config=config, apply=apply, provider=provider)
+    return execute_task(
+        "readme",
+        config=config,
+        apply=apply,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+    )
 
 
 def test(
@@ -361,6 +479,8 @@ def test(
     apply: bool = False,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Generate pytest tests.
 
@@ -369,11 +489,21 @@ def test(
         apply: Write the test files to disk.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         A result whose ``artifacts`` hold test files.
     """
-    return execute_task("test", target=target, config=config, apply=apply, provider=provider)
+    return execute_task(
+        "test",
+        target=target,
+        config=config,
+        apply=apply,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+    )
 
 
 def generate(
@@ -383,6 +513,8 @@ def generate(
     apply: bool = False,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Generate new code from a description.
 
@@ -394,6 +526,8 @@ def generate(
         apply: Write the generated files to disk.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         A result whose ``artifacts`` map paths to generated file contents.
@@ -410,6 +544,8 @@ def generate(
         config=config,
         apply=apply,
         provider=provider,
+        model=model,
+        temperature=temperature,
     )
 
 
@@ -424,6 +560,8 @@ def ask(
     target: Path | str | None = None,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Ask a question about the project.
 
@@ -432,6 +570,8 @@ def ask(
         target: File to focus on, when the question is about one.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         A result whose ``summary`` holds the answer.
@@ -439,26 +579,91 @@ def ask(
     Example:
         >>> vibewithai.ask("Why is authentication failing?").summary  # doctest: +SKIP
     """
-    return execute_task("ask", target=target, question=question, config=config, provider=provider)
+    return execute_task(
+        "ask",
+        target=target,
+        question=question,
+        config=config,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+    )
 
 
+@overload
 def chat(
     message: str,
     *,
+    config: Config | None = ...,
+    provider: str | None = ...,
+    model: str | None = ...,
+    temperature: float | None = ...,
+    max_history_tokens: int = ...,
+) -> CommandResult: ...
+
+
+@overload
+def chat(
+    message: None = ...,
+    *,
+    config: Config | None = ...,
+    provider: str | None = ...,
+    model: str | None = ...,
+    temperature: float | None = ...,
+    max_history_tokens: int = ...,
+) -> ChatSession: ...
+
+
+def chat(
+    message: str | None = None,
+    *,
     config: Config | None = None,
     provider: str | None = None,
-) -> CommandResult:
-    """Discuss the project conversationally.
+    model: str | None = None,
+    temperature: float | None = None,
+    max_history_tokens: int = 6000,
+) -> CommandResult | ChatSession:
+    """Discuss the project, once or as a conversation.
+
+    With a message, answers it and returns a result — the one-shot form. Without
+    one, returns a :class:`~vibewithai.session.ChatSession` that remembers
+    history and reuses project context across turns.
 
     Args:
-        message: What you want to talk about.
+        message: What you want to talk about. Omit to start a session.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model.
+        temperature: Override sampling temperature.
+        max_history_tokens: Session only. Budget for context plus history.
 
     Returns:
-        A result whose ``summary`` holds the reply.
+        A :class:`~vibewithai.models.CommandResult` when ``message`` is given,
+        otherwise a :class:`~vibewithai.session.ChatSession`.
+
+    Example:
+        >>> vibewithai.chat("How should I structure this?")   # doctest: +SKIP
+        >>> session = vibewithai.chat()                       # doctest: +SKIP
+        >>> session.ask("Explain this project")               # doctest: +SKIP
+        >>> session.ask("Can we improve it?")                 # doctest: +SKIP
     """
-    return execute_task("chat", question=message, config=config, provider=provider)
+    if message is None:
+        from vibewithai.session import ChatSession
+
+        return ChatSession(
+            config=config,
+            provider=provider,
+            model=model,
+            max_history_tokens=max_history_tokens,
+        )
+    return execute_task(
+        "chat",
+        question=message,
+        config=config,
+        provider=provider,
+        model=model,
+        temperature=temperature,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -471,6 +676,8 @@ def commit(
     apply: bool = False,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Write a commit message for the staged changes.
 
@@ -482,6 +689,8 @@ def commit(
             picks it up as the default.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         A result whose ``artifacts["COMMIT_MSG"]`` holds the message, or an
@@ -508,6 +717,8 @@ def commit(
         config=active,
         apply=apply,
         provider=provider,
+        model=model,
+        temperature=temperature,
         extra_context=f"Staged diff:\n\n```diff\n{diff[:20000]}\n```",
     )
 
@@ -518,6 +729,8 @@ def changelog(
     apply: bool = False,
     config: Config | None = None,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Generate a changelog entry from commit history.
 
@@ -527,6 +740,8 @@ def changelog(
         apply: Write the entry to ``CHANGELOG_ENTRY.md``.
         config: Active configuration.
         provider: Force a specific AI provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         A result whose ``artifacts`` hold the changelog entry.
@@ -554,6 +769,8 @@ def changelog(
         config=active,
         apply=apply,
         provider=provider,
+        model=model,
+        temperature=temperature,
         extra_context=f"Commits since {span}:\n\n```\n{log[:20000]}\n```",
     )
 

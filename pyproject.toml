@@ -167,6 +167,11 @@ allowed-confusables = ["–", "—", "…"]
 # would hide them from Typer's --help, which is the whole point of the CLI.
 "src/vibewithai/commands/engine.py" = ["PLR0913", "PLR0917"]
 "src/vibewithai/context.py" = ["PLR0913"]
+# The public command API. Every parameter is a named option a caller passes
+# explicitly — target, config, provider, model, temperature, apply. Collapsing
+# them into an options object would hide them from `help()`, autocompletion and
+# the docs, which is the opposite of the point.
+"src/vibewithai/commands/api.py" = ["PLR0913"]
 "src/vibewithai/providers/http.py" = ["PLR0913"]
 "tests/**/*" = [
   "A004", "ANN", "ARG", "D", "EM", "FBT", "PLR2004",

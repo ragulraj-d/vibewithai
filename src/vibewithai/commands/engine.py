@@ -76,6 +76,8 @@ def execute_task(
     config: Config | None = None,
     apply: bool = False,
     provider: str | None = None,
+    model: str | None = None,
+    temperature: float | None = None,
     extra_context: str | None = None,
     paths: Sequence[Path | str] | None = None,
 ) -> CommandResult:
@@ -89,6 +91,9 @@ def execute_task(
         apply: Whether generated artifacts may be written to disk. Defaults to
             ``False``: nothing touches the workspace unless explicitly asked.
         provider: Force a specific provider for this call.
+        model: Override the model. ``None`` uses the provider's configured one.
+        temperature: Override sampling temperature. ``None`` uses the task's,
+            which is tuned per task — analytical work sits near zero.
         extra_context: Additional text to include, such as a stack trace or diff.
         paths: Optional project-relative paths to scan instead of the entire project.
 
@@ -112,6 +117,8 @@ def execute_task(
                 config=config,
                 apply=apply,
                 provider=provider,
+                model=model,
+                temperature=temperature,
                 extra_context=extra_context,
                 paths=paths,
             )
@@ -136,6 +143,8 @@ def _run(
     config: Config | None,
     apply: bool,
     provider: str | None,
+    model: str | None,
+    temperature: float | None,
     extra_context: str | None,
     paths: Sequence[Path | str] | None,
 ) -> CommandResult:
@@ -161,7 +170,9 @@ def _run(
     )
 
     if decision.scope is Scope.GENERAL:
-        return _run_general(spec, question, active, provider, result)
+        return _run_general(
+            spec, question, active, provider, result, model=model, temperature=temperature
+        )
 
     project, report, cache = _scan_and_analyse(name, active, target, paths)
 
@@ -189,6 +200,8 @@ def _run(
         target=target,
         question=question,
         provider=provider,
+        model=model,
+        temperature=temperature,
         extra_context=extra_context,
         apply=apply,
     )
@@ -259,6 +272,8 @@ def _run_ai_phase(
     target: Path | str | None,
     question: str | None,
     provider: str | None,
+    model: str | None,
+    temperature: float | None,
     extra_context: str | None,
     apply: bool,
 ) -> CommandResult:
@@ -274,6 +289,8 @@ def _run_ai_phase(
         target: File the command was scoped to.
         question: The developer's question.
         provider: Force a specific provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
         extra_context: Extra text such as a stack trace or diff.
         apply: Whether artifacts may be written.
 
@@ -295,7 +312,16 @@ def _run_ai_phase(
         truncated=context.truncated,
     )
 
-    completion = _invoke(spec, context.render(), question, config, cache, provider)
+    completion = _invoke(
+        spec,
+        context.render(),
+        question,
+        config,
+        cache,
+        provider,
+        model=model,
+        temperature=temperature,
+    )
     result.provider = completion.provider
     result.model = completion.model
     result.usage = completion.usage
@@ -393,6 +419,9 @@ def _run_general(
     config: Config,
     provider: str | None,
     result: CommandResult,
+    *,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> CommandResult:
     """Answer a question that needs no project context.
 
@@ -418,7 +447,9 @@ def _run_general(
 
     general = task_for("ask_general")
     cache = _build_cache(config)
-    completion = _invoke(general, "", question, config, cache, provider)
+    completion = _invoke(
+        general, "", question, config, cache, provider, model=model, temperature=temperature
+    )
 
     result.provider = completion.provider
     result.model = completion.model
@@ -576,6 +607,9 @@ def _invoke(
     config: Config,
     cache: Cache,
     provider: str | None,
+    *,
+    model: str | None = None,
+    temperature: float | None = None,
 ) -> Completion:
     """Call the model, using the cache and provider fallback.
 
@@ -590,6 +624,8 @@ def _invoke(
         config: Active configuration.
         cache: Response cache.
         provider: Force a specific provider.
+        model: Override the model for this call.
+        temperature: Override sampling temperature for this call.
 
     Returns:
         The model's completion.
@@ -599,7 +635,11 @@ def _invoke(
     from vibewithai.providers.base import Message
 
     system, user = spec.build(context, question)
-    key = cache_key(spec.name, system, user, provider or "auto", namespace="ai")
+    # Overrides participate in the key: the same prompt at a different
+    # temperature or against a different model is a different request.
+    key = cache_key(
+        spec.name, system, user, provider or "auto", model or "", temperature, namespace="ai"
+    )
 
     bus = get_event_bus()
     cached = cache.get(key) if spec.capabilities.is_cacheable else None
@@ -627,7 +667,8 @@ def _invoke(
         return retry_call(
             lambda: instance.chat(
                 messages,
-                temperature=spec.temperature,
+                model=model or settings.model,
+                temperature=spec.temperature if temperature is None else temperature,
                 max_output_tokens=min(spec.max_output_tokens, settings.max_output_tokens),
                 json_mode=True,
             ),

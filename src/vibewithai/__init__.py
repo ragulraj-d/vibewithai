@@ -122,6 +122,7 @@ if TYPE_CHECKING:  # pragma: no cover - import-time cost avoided at runtime
     )
     from vibewithai.routing import Scope
     from vibewithai.scanner import ProjectInfo, scan_project
+    from vibewithai.session import ChatSession
 
 #: Maps each public name to the submodule that defines it. This is the single
 #: source of truth for the lazy loader; adding a public symbol means adding one
@@ -190,6 +191,7 @@ _EXPORTS: Final[dict[str, str]] = {
     "Event": "vibewithai.events",
     "EventKind": "vibewithai.events",
     "EventSink": "vibewithai.events",
+    "ChatSession": "vibewithai.session",
     "Scope": "vibewithai.routing",
     "subscribe": "vibewithai.events",
     "Capability": "vibewithai.capabilities",
@@ -216,6 +218,7 @@ __all__ = [
     "AuthResult",
     "Capabilities",
     "Capability",
+    "ChatSession",
     "CommandResult",
     "Completion",
     "Config",
