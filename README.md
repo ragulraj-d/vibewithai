@@ -9,8 +9,8 @@ AI that performs engineering tasks — not a chat wrapper.
 [![PyPI](https://img.shields.io/pypi/v/vibewithai.svg)](https://pypi.org/project/vibewithai/)
 [![Python](https://img.shields.io/pypi/pyversions/vibewithai.svg)](https://pypi.org/project/vibewithai/)
 [![License](https://img.shields.io/pypi/l/vibewithai.svg)](https://github.com/ragulraj-d/vibewithai/blob/main/LICENSE)
-[![Tests](https://img.shields.io/badge/tests-798%20passing-brightgreen.svg)](https://github.com/ragulraj-d/vibewithai)
-[![Coverage](https://img.shields.io/badge/coverage-89%25-brightgreen.svg)](https://github.com/ragulraj-d/vibewithai)
+[![Tests](https://img.shields.io/badge/tests-1353%20passing-brightgreen.svg)](https://github.com/ragulraj-d/vibewithai)
+[![Coverage](https://img.shields.io/badge/coverage-90%25-brightgreen.svg)](https://github.com/ragulraj-d/vibewithai)
 [![Typed](https://img.shields.io/badge/mypy-strict-blue.svg)](https://github.com/ragulraj-d/vibewithai)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
@@ -165,6 +165,18 @@ vibewithai.generate("a FastAPI CRUD API for users")
 vibewithai.coverage()                 # measure via pytest --cov
 ```
 
+### Converse and stream
+
+```python
+session = vibewithai.chat()                       # a session that remembers
+session.ask("Where is authentication handled?")
+session.ask("Can we improve it?")                 # "it" resolves to the answer above
+
+with vibewithai.stream("Explain the request flow") as answer:
+    for chunk in answer:
+        print(chunk, end="", flush=True)          # arrives as it is written
+```
+
 ### Version control
 
 ```python
@@ -195,9 +207,13 @@ vibewithai review src/app.py
 vibewithai security --fail-on medium
 vibewithai fix src/app.py --yes
 
+vibewithai ask "how does auth work?" --stream
+
 vibewithai check --format json        # machine-readable
-vibewithai check --format html > report.html
-vibewithai check --changed-only       # only files changed from HEAD
+vibewithai check --format sarif       # GitHub Code Scanning
+vibewithai check --format junit       # CI test-report views
+vibewithai check --format github      # inline PR annotations, no token needed
+vibewithai review --changed-only      # only files changed from HEAD
 ```
 
 **Exit codes:** `0` clean · `1` findings at or above the threshold · `2` execution error.
@@ -333,7 +349,9 @@ Or run entirely on local models via Ollama.
 
 Ready-made configurations for [GitHub Actions](.github/workflows/ci.yml),
 [GitLab CI](docs/ci/gitlab-ci.yml), [Jenkins](docs/ci/Jenkinsfile) and
-[Azure DevOps](docs/ci/azure-pipelines.yml).
+[Azure DevOps](docs/ci/azure-pipelines.yml), plus a fuller
+[GitHub Actions walkthrough](docs/ci/github-actions.yml) covering Code Scanning,
+test reports and per-pull-request AI review.
 
 ### Performance
 
@@ -346,13 +364,21 @@ parallel. Repeat runs on a large repository complete in milliseconds.
 ```python
 from vibewithai.plugins import register
 
-register(provider=my_provider_spec)     # add a provider
-register(analyzer=MyAnalyzer())         # add a static check
-register(reporter=("sarif", to_sarif))  # add an output format
+register(provider=my_provider_spec)                  # an AI backend
+register(analyzer=MyAnalyzer())                      # a static check
+register(report_format="teamcity", renderer=render)  # an output format
+register(event_sink=my_telemetry)                    # progress and audit events
+register(task=my_task_spec)                          # a whole new command
 ```
 
-Plugins are also discovered automatically through the `vibewithai.plugins`
-entry-point group.
+A task added this way runs on the same engine as every built-in command — no
+engine change is involved, because a command *is* its declaration. Nothing may
+replace a built-in: a name collision raises rather than silently redefining a
+documented command.
+
+Plugins are discovered through the `vibewithai.plugins` entry-point group, on
+the first analysis of a process rather than at import, so `import vibewithai`
+stays free of side effects.
 
 ---
 
@@ -364,7 +390,8 @@ entry-point group.
 | [Quick start](docs/quickstart.md) | First run, walkthrough |
 | [Configuration](docs/configuration.md) | Every setting and environment variable |
 | [API reference](docs/api-reference.md) | Complete public surface |
-| [Architecture](docs/architecture.md) | Layering and design decisions |
+| [Architecture](docs/architecture.md) | Layering, pipeline, module map |
+| [Design decisions](DECISIONS.md) | Why it works this way, and what was rejected |
 | [Developer guide](docs/developer-guide.md) | Adding providers and analyzers |
 | [Best practices](docs/best-practices.md) | Getting good results |
 | [Troubleshooting](docs/troubleshooting.md) | Common failures and fixes |
@@ -376,8 +403,8 @@ entry-point group.
 
 | | |
 |---|---|
-| Tests | 798 passing |
-| Coverage | 89% |
+| Tests | 1353 passing |
+| Coverage | 90% |
 | Type checking | `mypy --strict`, clean |
 | Linting | Ruff + Black, clean |
 | Security scan | Bandit, clean |
@@ -388,7 +415,9 @@ entry-point group.
 
 ## Status
 
-**0.1.0 — first release.** The full pipeline is implemented and tested end to end.
+**1.0.0.** The full pipeline is implemented, tested end to end, and the public
+surface is stable — output shapes are pinned by golden tests, and every promise
+in [SECURITY.md](SECURITY.md) has a test named after it.
 
 As a first release, the AI-backed commands have had far more automated testing
 than real-world mileage. Treat their output as a capable reviewer's opinion rather

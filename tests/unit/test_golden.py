@@ -239,3 +239,50 @@ class TestResultContract:
             "error",
             "skipped",
         }
+
+
+class TestDocumentationIsHonest:
+    """Docs promise an interface. A promise nothing checks goes stale silently."""
+
+    def test_every_local_link_resolves(self):
+        import re
+        from pathlib import Path
+
+        root = Path(__file__).parent.parent.parent
+        broken = []
+        for markdown in [*root.glob("*.md"), *(root / "docs").rglob("*.md")]:
+            text = markdown.read_text(encoding="utf-8")
+            for match in re.finditer(r"\[([^\]]+)\]\(([^)#]+?)(?:#[^)]*)?\)", text):
+                target = match.group(2)
+                if target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                if not (markdown.parent / target).resolve().exists():
+                    broken.append(f"{markdown.name}: {target}")
+        assert not broken, broken
+
+    def test_the_readme_documents_the_real_plugin_signature(self):
+        # This example was wrong once: it named a `reporter=` keyword that has
+        # never existed, so anyone copying it got a TypeError.
+        import inspect
+        import re
+        from pathlib import Path
+
+        from vibewithai.plugins import register
+
+        readme = (Path(__file__).parent.parent.parent / "README.md").read_text(encoding="utf-8")
+        accepted = set(inspect.signature(register).parameters)
+        used = set(re.findall(r"register\((\w+)=", readme))
+        assert used <= accepted, f"README uses non-existent keywords: {used - accepted}"
+
+    def test_every_documented_format_is_registered(self):
+        import re
+        from pathlib import Path
+
+        from vibewithai.reports import FORMATS
+
+        docs = Path(__file__).parent.parent.parent / "docs" / "api-reference.md"
+        text = docs.read_text(encoding="utf-8")
+        section = text.split("### `render(result, fmt)`")[1].split("##")[0]
+        named = set(re.findall(r"^\| `([a-z-]+)`", section, re.M))
+        assert named, "the format table could not be parsed"
+        assert named <= set(FORMATS), f"documented but unregistered: {named - set(FORMATS)}"

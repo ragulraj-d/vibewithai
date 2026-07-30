@@ -82,6 +82,119 @@ Frozen. `path`, `line`, `end_line`, `column`, `symbol`. Renders as `path:line`.
 `prompt_tokens`, `completion_tokens`, `cached_tokens`; `.total_tokens`.
 Supports `+`.
 
+## Conversations
+
+### `chat()`
+
+Called with a message, returns a `CommandResult`. Called with nothing, returns a
+`ChatSession` that remembers the exchange.
+
+```python
+session = vibewithai.chat()
+session.ask("Where is authentication handled?")
+session.ask("Can we improve it?")        # "it" resolves against the first answer
+```
+
+| Member | Meaning |
+|---|---|
+| `ask(message, target=None)` | One turn. Returns a `CommandResult`. |
+| `stream(message, target=None)` | Same, streamed. Returns a `ResultStream`. |
+| `history` | `list[Turn]`, oldest first |
+| `usage` | Cumulative `TokenUsage` |
+| `reset()` | Forget the conversation, keep the pinned project context |
+| `clear_context()` | Discard pinned context so the next turn rebuilds it |
+| `switch_provider(name)` | Pin a provider, or `None` for automatic |
+| `to_dict()` | JSON-serialisable transcript |
+
+Construct with `ChatSession(config=..., provider=..., model=...,
+max_history_tokens=6000, target=...)`. When the budget is exceeded the oldest
+turns are dropped; the two most recent and the pinned context never are.
+
+A failed turn is not recorded — a non-answer in the history would poison every
+later prompt.
+
+## Streaming
+
+### `stream()`
+
+```python
+with vibewithai.stream("What does this project do?") as answer:
+    for chunk in answer:
+        print(chunk, end="", flush=True)
+
+print(answer.result.cost_usd)
+```
+
+Signature: `stream(question, *, task="ask", target=None, config=None,
+provider=None, model=None, temperature=None) -> ResultStream`
+
+Only `ask`, `chat` and `explain` stream. A task returning structured findings
+raises `ValidationError` rather than degrading silently, because half a JSON
+object cannot be displayed.
+
+### `ResultStream`
+
+| Member | Meaning |
+|---|---|
+| iteration | Yields `StreamChunk`. `str(chunk)` is the delta, so `print(chunk, end="")` works. |
+| `text` | Everything received so far |
+| `result` | The `CommandResult`, complete once the stream is exhausted |
+| `collect()` | Consume everything and return the result |
+| `on_complete(fn)` | Callback, run only on full consumption |
+| `close()` | Release the connection |
+
+Use it as a context manager so an abandoned stream closes its connection.
+
+**A streamed answer is Markdown prose and carries no findings.** Token usage is
+estimated when the provider reports none; the result then carries
+`metadata["usage_estimated"]` and a warning.
+
+## Diagnostics
+
+### `doctor()`
+
+```python
+report = vibewithai.doctor()
+if not report.usable:
+    for check in report.failures:
+        print(check.name, check.remediation)
+```
+
+Returns a `Diagnosis`:
+
+| Member | Meaning |
+|---|---|
+| `checks` | `list[Check]`, in the order run |
+| `ok` | Every check passed |
+| `usable` | Nothing *fatal* failed — a missing optional analyzer is not fatal |
+| `failures` | Failed checks, most serious first |
+| `to_dict()` | JSON-serialisable |
+
+Each `Check` has `name`, `ok`, `detail`, `remediation` (empty when there is
+nothing to fix) and `severity` (`error` / `warning` / `info`).
+
+Never raises: a probe that fails becomes a failed check carrying the reason.
+
+## Reports
+
+### `render(result, fmt)`
+
+| Format | Use |
+|---|---|
+| `json` | Scripting, artifacts |
+| `markdown` / `md` | PR comments, docs |
+| `html` | Dashboards |
+| `sarif` | GitHub Code Scanning, Azure DevOps |
+| `junit` / `junit-xml` | CI test-report views |
+| `github` | Inline PR annotations from a plain `run:` step |
+
+SARIF carries `security-severity` so the Security tab can rank findings, and
+partial fingerprints that exclude line numbers so an alert is not closed and
+reopened when unrelated edits shift lines.
+
+JUnit fails exactly what the quality gate failed; findings below the threshold
+are recorded as skipped.
+
 ## Configuration
 
 ```python
@@ -175,3 +288,20 @@ Importable from `vibewithai.utils`:
   `is_binary`, `iter_files`
 - `estimate_tokens`, `fit_to_tokens`, `truncate`, `truncate_lines`, `mask_middle`
 - `RetryPolicy`, `retry_call`, `is_retryable`
+
+## Extending
+
+`vibewithai.plugins.register()` is the single extension point. Expose a callable
+in the `vibewithai.plugins` entry-point group; it receives `register`.
+
+| Keyword | Adds |
+|---|---|
+| `provider=` (+ `provider_factory=`) | An AI backend |
+| `analyzer=` | A static check |
+| `report_format=` + `renderer=` | An output format |
+| `event_sink=` | Telemetry, audit logging, custom progress |
+| `task=` | A whole new command, run by the same engine |
+
+Nothing may replace a built-in; a name collision raises `ValidationError`.
+Plugin analyzers run by default (installing one was the explicit act) and are
+silenced with `analysis.disable`.

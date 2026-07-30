@@ -6,19 +6,19 @@ The dependency graph is strictly bottom-up. Each layer may import from the layer
 below it and never from those above.
 
 ```
-┌───────────────────────────────────────────────┐
-│ cli                     thin renderer          │
-├───────────────────────────────────────────────┤
-│ commands                check, review, fix …   │
-├───────────────────────────────────────────────┤
-│ context      scanner    analysis    providers  │
-├───────────────────────────────────────────────┤
-│ config                  utils                  │
-├───────────────────────────────────────────────┤
-│ core                    logging, cache, runtime│
-├───────────────────────────────────────────────┤
-│ exceptions              models                 │
-└───────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────┐
+│ cli                          thin renderer                 │
+├───────────────────────────────────────────────────────────┤
+│ commands  session  diagnostics  reports  plugins           │
+├───────────────────────────────────────────────────────────┤
+│ context  scanner  analysis  providers  routing  events     │
+├───────────────────────────────────────────────────────────┤
+│ config                       utils                         │
+├───────────────────────────────────────────────────────────┤
+│ core                         logging, cache, runtime       │
+├───────────────────────────────────────────────────────────┤
+│ exceptions  models  capabilities                           │
+└───────────────────────────────────────────────────────────┘
 ```
 
 `exceptions` and `models` have no internal dependencies at all, which is what
@@ -28,7 +28,42 @@ lets every other layer raise and return without risking a cycle.
 way to catch one is to make the rule explicit. If a lower layer needs behaviour
 from a higher one, invert the dependency with a `Protocol` rather than importing.
 
+## Request pipeline
+
+```
+Command API → Task Registry → Capability Registry → Scope Router
+  → [ Project Scanner → Static Analysis → Decision Engine → Context Builder ]
+  → Provider Router → AI Invocation → Response Parser → CommandResult → Renderer
+```
+
+The bracketed stages are skipped entirely when the Scope Router classifies a
+request as GENERAL: a question about Python does not pay for a scan of your
+repository. Streaming replaces the AI Invocation and Response Parser stages and
+shares everything else — it is not a second pipeline.
+
 ## Key decisions
+
+The rationale behind each choice, including the alternatives that were tried
+first, lives in [DECISIONS.md](../DECISIONS.md). What follows is the summary.
+
+### Capabilities are data
+
+Tasks declare what they support (`PROJECT`, `AI`, `STREAMING`, `VERDICT`,
+`ARTIFACT`, …) as a frozenset. The engine reads that set and never mentions a
+command by name, which is what lets twenty commands share one pipeline and lets
+a plugin add a twenty-first without an engine change.
+
+### The Scope Router runs before anything else
+
+Three tiers — structural (an explicit target, a diff), lexical (deictic
+pronouns, snake_case tokens, definitional phrasing), symbolic (does a word in
+the question name a symbol in this project) — produce a `ScopeDecision` with a
+confidence and a stated reason. The symbol index is consulted only when the
+lexical tier was inconclusive, because it is not free.
+
+Ambiguity resolves to PROJECT: answering a project question without the project
+produces a confident wrong answer, while scanning unnecessarily costs
+milliseconds.
 
 ### Lazy imports at the package root
 
@@ -86,9 +121,32 @@ config file.
 
 `Secret` makes the plaintext reachable only via an explicit `.reveal()`.
 `str()`, `repr()`, `__format__` and `%`-formatting all yield a placeholder, and
-`__reduce__` refuses to pickle. Independently, a logging filter scrubs
-credential-shaped text from every record before emission, so the two mechanisms
-would both have to fail for a key to leak.
+`__reduce__` refuses to pickle. Independently, a redaction filter is attached to
+every logger the library creates, so records are scrubbed inside
+`Logger.handle` — before reaching any handler, including ones the host
+application configured. Both mechanisms would have to fail for a key to leak.
+
+### One event stream for progress and telemetry
+
+The `EventBus` serves both the terminal progress display and any telemetry sink.
+Two streams would drift, and a progress stage the telemetry never records is a
+bug nobody notices until they are reading logs.
+
+Redaction happens *in the bus*, before dispatch, so a third-party sink cannot
+receive a credential. A sink that raises is disabled rather than propagated —
+losing telemetry is a nuisance, losing the analysis because a dashboard was down
+is not.
+
+### Provider routing with circuit breakers
+
+Five policies (`auto`, `fastest`, `cheapest`, `best_quality`, `local_only`) order
+candidates; a per-provider circuit breaker removes the ones that are failing.
+The breaker opens after repeated failures, skips the provider for a cooldown,
+then lets a single probe through — so an outage degrades to a brief detour
+rather than losing a provider for the whole process.
+
+Streaming fails over only before its first chunk: after text has reached the
+developer, switching would replay what they have already read.
 
 ### Failure isolation
 
@@ -136,6 +194,18 @@ server-supplied `Retry-After` always wins over the computed delay.
 | `utils.fs` | Atomic, confirmed, contained writes; guarded reads |
 | `utils.text` | Token estimation and code-aware truncation |
 | `utils.retry` | Retry policy with full-jitter backoff |
+| `capabilities` | What a task supports, as data the engine branches on |
+| `routing` | Three-tier scope resolution |
+| `events` | One event stream for progress and telemetry |
+| `session` | Multi-turn conversations with a token budget |
+| `diagnostics` | `doctor()` as structured data |
+| `prompts` | Declarative task specifications |
+| `providers.router` | Selection policy and circuit breakers |
+| `providers.streaming` | Shared SSE transport for all three wire formats |
+| `commands.engine` | The one pipeline every command runs on |
+| `commands.streaming` | Streaming entry point over the same pipeline |
+| `reports` / `reports_ci` | Renderers for people and for pipelines |
+| `plugins` | The single third-party extension point |
 | `cli` | Argument parsing and rendering only — no logic |
 
 ## Concurrency

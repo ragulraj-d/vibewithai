@@ -7,6 +7,83 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.0.0] — 2026-07-30
+
+First stable release. The public surface is now covered by golden tests, so a
+change to any output shape is a deliberate, visible decision.
+
+### Added
+
+- **Multi-turn sessions.** `vibewithai.chat()` with no argument returns a
+  `ChatSession` that remembers the conversation and pins the project context, so
+  a follow-up question resolves "it" against the previous answer instead of
+  re-scanning and re-sending the project. A token budget drops the oldest turns;
+  the two most recent and the pinned context are never dropped.
+- **Streaming.** `vibewithai.stream()`, `session.stream()` and
+  `vibewithai ask --stream` deliver prose answers as they are written. One SSE
+  parser serves OpenAI-compatible, Anthropic and Gemini wire formats. A provider
+  without streaming support delivers its response as a single chunk, so a
+  caller's loop works against every backend.
+- **CI output formats.** `sarif` (GitHub Code Scanning, Azure DevOps), `junit`
+  (test-report views) and `github` (inline pull-request annotations from a plain
+  `run:` step, no token required).
+- **`vibewithai.doctor()`** as an API returning structured `Check` results, with
+  `--format json` and an exit code suitable for a container health check. It now
+  also reports the circuit breaker's per-provider state.
+- **Provider selection policies** — `auto`, `fastest`, `cheapest`,
+  `best_quality`, `local_only` — with per-provider circuit breakers, so a failing
+  provider is skipped for a cooldown and then probed rather than lost for the
+  process.
+- **Scope routing.** A three-tier router decides whether a request needs the
+  project at all, so a general question is answered without scanning your
+  repository or sending it anywhere.
+- **Event bus** serving terminal progress and telemetry from one stream, with
+  redaction applied before dispatch.
+- **Cost estimation.** `result.cost_usd`, `None` for models absent from the price
+  table — never a guess.
+- **Per-call `model` and `temperature` overrides** on every command.
+- **`--changed-only` on `review` and `security`**, which is what makes a
+  per-pull-request AI review affordable.
+- **`analysis.disable`** to silence any analyzer, built-in or from a plugin.
+- **Plugins can register event sinks and whole tasks**, in addition to providers,
+  analyzers and renderers.
+- **[DECISIONS.md](DECISIONS.md)** recording why the architecture is shaped this
+  way, including the alternatives that were tried first.
+
+### Fixed
+
+- **Credentials could reach a host application's log handlers unredacted.** The
+  redaction filter was attached to our own handler, so records propagating to
+  handlers configured by the surrounding application — which most applications
+  configure — were not scrubbed. The filter now lives on every logger the library
+  creates, so redaction happens inside `Logger.handle`, before a record reaches
+  any handler, and no longer depends on the caller invoking `configure_logging`.
+- **Installed plugin analyzers never ran.** Discovery was manual, and a
+  registered plugin analyzer was filtered out because its name was absent from
+  the built-in allowlist. Discovery now happens on the first analysis of a
+  process, and plugin analyzers run by default.
+- **Four commands silently discarded `model` and `temperature`.** `debug`,
+  `generate`, `commit` and `changelog` accepted the arguments and dropped them,
+  so a caller who pinned a cheap model was billed for the default.
+- **Project-wide context ignored the question**, sending the forty largest
+  modules regardless of what was asked. Modules are now ranked against the
+  question, with size as the fallback.
+- **Hallucinated line numbers reached results.** A finding pointing past the end
+  of its file has the line cleared while the claim itself is kept.
+- **Malformed items in a model response were dropped silently.** They are now
+  counted, with a warning when most of a response was lost.
+- **`EventBus.subscribe` rejected plain callables** that the module-level
+  `subscribe` accepted, failing on the first event and reporting the caller's
+  mistake as a broken sink.
+
+### Changed
+
+- `analysis.analyzers` now lists built-in analyzers only; plugin analyzers are
+  opt-out via `analysis.disable` rather than opt-in.
+- `derive_status` records the blocking severity it applied, so renderers cannot
+  disagree with the exit code about what failed.
+
+
 ## [0.1.2] — 2026-07-30
 
 ### Fixed
