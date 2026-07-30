@@ -313,3 +313,51 @@ class TestRepositoryLayout:
             if p.name != "README.md" and "**Status:**" not in p.read_text(encoding="utf-8")
         ]
         assert not missing, missing
+
+
+class TestRenderedOutputAssertions:
+    """Guards against asserting on text `rich` is free to repaint.
+
+    Three separate bugs in this project came from treating rendered terminal
+    output as a string: square brackets deleted as style tags, a path wrapped
+    mid-word, and an option name split across escape sequences because colour
+    was on. The last one blocked a release and was invisible on every developer
+    machine.
+    """
+
+    def test_the_conftest_pins_what_rendering_depends_on(self):
+        # Width and colour both change the bytes an assertion sees. Pinning one
+        # and not the other leaves half the problem.
+        from tests.conftest import REPO_ROOT
+
+        conftest = (REPO_ROOT / "tests" / "conftest.py").read_text(encoding="utf-8")
+        for pinned in ("COLUMNS", "NO_COLOR", "FORCE_COLOR"):
+            assert pinned in conftest, f"conftest no longer pins {pinned}"
+
+    def test_the_parity_script_exports_what_a_runner_sets(self):
+        # The script called itself "CI parity" while omitting the variables that
+        # change rendering, so it could not catch a rendering difference.
+        from tests.conftest import REPO_ROOT
+
+        script = (REPO_ROOT / "scripts" / "ci-local.sh").read_text(encoding="utf-8")
+        assert "export GITHUB_ACTIONS=true" in script
+        assert "export CI=true" in script
+
+    def test_no_test_searches_rendered_output_for_an_option_name(self):
+        # `rich` styles an option one hyphen-separated run at a time, so
+        # `--changed-only` can arrive as three escape-wrapped fragments. Ask the
+        # command's parameters instead.
+        import re
+
+        from tests.conftest import REPO_ROOT
+
+        pattern = re.compile(r'assert\s+"(--[\w-]+)"\s+in\s+\w*(?:result\.)?output')
+        offenders = []
+        for path in (REPO_ROOT / "tests").rglob("test_*.py"):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if pattern.search(line):
+                    offenders.append(f"{path.relative_to(REPO_ROOT)}:{number}: {line.strip()}")
+        assert not offenders, (
+            "these search rendered output for an option name, which colour "
+            "breaks:\n  " + "\n  ".join(offenders)
+        )
