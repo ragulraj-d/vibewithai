@@ -68,7 +68,9 @@ class TestChangedOnly:
             calls.append(root)
             return ["src/sample/core.py"]
 
-        monkeypatch.setattr("vibewithai.cli._changed_paths", changed)
+        # Patched where it is used, not where it is defined: `analysis` binds
+        # the name at import, so patching `_shared` would have no effect.
+        monkeypatch.setattr("vibewithai.cli.analysis._changed_paths", changed)
         result = runner.invoke(
             app,
             ["check", "--changed-only", "--offline", "--project-root", str(project)],

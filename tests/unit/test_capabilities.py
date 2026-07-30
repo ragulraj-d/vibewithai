@@ -220,4 +220,9 @@ class TestEngineIsDataDriven:
 
 class TestModuleSurface:
     def test_exports_are_explicit(self):
-        assert set(caps_module.__all__) == {"Capabilities", "Capability", "ScopePolicy"}
+        assert set(caps_module.__all__) == {
+            "Capabilities",
+            "Capability",
+            "ProviderPolicy",
+            "ScopePolicy",
+        }

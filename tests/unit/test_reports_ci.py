@@ -15,7 +15,7 @@ import pytest
 
 from vibewithai.models import CommandResult, Finding, Severity, SourceLocation, Status
 from vibewithai.reports import FORMATS, render
-from vibewithai.reports_ci import (
+from vibewithai.reports.ci import (
     _fingerprint,
     _gh,
     _rule_id,

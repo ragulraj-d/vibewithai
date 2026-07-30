@@ -31,6 +31,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
+# Re-exported rather than defined here. It is vocabulary — a fixed set of
+# names — and the configuration layer has to validate it, which it cannot do
+# from below without importing the provider layer it sits underneath.
+from vibewithai.capabilities import ProviderPolicy
 from vibewithai.core.logging import get_logger
 
 if TYPE_CHECKING:
@@ -64,30 +68,6 @@ class CircuitState(StrEnum):
     CLOSED = "closed"
     OPEN = "open"
     HALF_OPEN = "half_open"
-
-
-class ProviderPolicy(StrEnum):
-    """How to order providers when several could serve a request.
-
-    Attributes:
-        AUTO: The catalogue's own priority, which reflects general suitability
-            for code reasoning. The default, and the right answer when the
-            developer has no opinion.
-        FASTEST: Lowest observed latency first. For interactive use, where
-            waiting is the cost that is felt.
-        CHEAPEST: Lowest estimated price first. For bulk and CI runs, where
-            spend is the cost that is felt. Unpriced providers sort last,
-            because an unknown price is not a low one.
-        BEST_QUALITY: Strongest models first, cost disregarded.
-        LOCAL_ONLY: Only providers that run on this machine. For air-gapped or
-            confidentiality-constrained work.
-    """
-
-    AUTO = "auto"
-    FASTEST = "fastest"
-    CHEAPEST = "cheapest"
-    BEST_QUALITY = "best_quality"
-    LOCAL_ONLY = "local_only"
 
 
 @dataclass(slots=True)

@@ -20,7 +20,8 @@ import respx
 
 from vibewithai.auth import reset_auth_manager
 from vibewithai.commands import api as commands
-from vibewithai.commands.engine import _parse_response, execute_task
+from vibewithai.commands.engine import execute_task
+from vibewithai.commands.parsing import parse_response
 from vibewithai.config import Config
 from vibewithai.models import CommandResult, Severity, Status
 from vibewithai.providers import close_all_clients
@@ -76,27 +77,27 @@ def _connect(model_reply: str) -> None:
 
 class TestParseResponse:
     def test_parses_a_bare_json_object(self):
-        assert _parse_response('{"summary": "ok"}') == {"summary": "ok"}
+        assert parse_response('{"summary": "ok"}') == {"summary": "ok"}
 
     def test_parses_json_inside_a_code_fence(self):
         # Models wrap JSON in fences despite instructions; rejecting that would
         # turn a cosmetic deviation into a hard failure.
-        assert _parse_response('```json\n{"summary": "ok"}\n```') == {"summary": "ok"}
+        assert parse_response('```json\n{"summary": "ok"}\n```') == {"summary": "ok"}
 
     def test_parses_json_after_a_preamble(self):
-        parsed = _parse_response('Sure, here is the result:\n{"summary": "ok"}')
+        parsed = parse_response('Sure, here is the result:\n{"summary": "ok"}')
         assert parsed == {"summary": "ok"}
 
     def test_returns_none_for_prose(self):
-        assert _parse_response("I could not analyse this file.") is None
+        assert parse_response("I could not analyse this file.") is None
 
     def test_returns_none_for_empty_input(self):
-        assert _parse_response("") is None
-        assert _parse_response("   ") is None
+        assert parse_response("") is None
+        assert parse_response("   ") is None
 
     def test_returns_none_for_a_json_array(self):
         # The contract is an object; a bare array means the model ignored it.
-        assert _parse_response("[1, 2, 3]") is None
+        assert parse_response("[1, 2, 3]") is None
 
 
 class TestOfflinePath:

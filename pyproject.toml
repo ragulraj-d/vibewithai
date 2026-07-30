@@ -192,7 +192,7 @@ allowed-confusables = ["–", "—", "…"]
 # Typer derives the CLI from the signature, so boolean options must be declared
 # as parameters with defaults. There is no "boolean trap" for a user here: every
 # one is exposed as a named `--flag`.
-"src/vibewithai/cli.py" = ["FBT001", "FBT002", "FBT003", "PLR0913", "PLR0917"]
+"src/vibewithai/cli/*.py" = ["FBT001", "FBT002", "FBT003", "PLR0913", "PLR0917"]
 # NullCache implements the Cache protocol and must accept the full signature
 # while doing nothing (Null Object pattern).
 "src/vibewithai/core/cache.py" = ["ARG002"]
@@ -201,6 +201,9 @@ allowed-confusables = ["–", "—", "…"]
 # would hide them from Typer's --help, which is the whole point of the CLI.
 "src/vibewithai/commands/engine.py" = ["PLR0913", "PLR0917"]
 "src/vibewithai/context.py" = ["PLR0913"]
+# `apply_payload` receives the result, the payload and every piece of context
+# needed to validate it. Bundling them would hide what validation depends on.
+"src/vibewithai/commands/parsing.py" = ["PLR0913"]
 # The public command API. Every parameter is a named option a caller passes
 # explicitly — target, config, provider, model, temperature, apply. Collapsing
 # them into an options object would hide them from `help()`, autocompletion and

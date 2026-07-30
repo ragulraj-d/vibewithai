@@ -6,20 +6,32 @@ The dependency graph is strictly bottom-up. Each layer may import from the layer
 below it and never from those above.
 
 ```
-┌───────────────────────────────────────────────────────────┐
-│ cli                          thin renderer                 │
-├───────────────────────────────────────────────────────────┤
-│ commands  session  diagnostics  reports  plugins           │
-├───────────────────────────────────────────────────────────┤
-│ context  scanner  analysis  providers  routing  events     │
-├───────────────────────────────────────────────────────────┤
-│ config                       utils                         │
-├───────────────────────────────────────────────────────────┤
-│ core                         logging, cache, runtime       │
-├───────────────────────────────────────────────────────────┤
-│ exceptions  models  capabilities                           │
-└───────────────────────────────────────────────────────────┘
+5 │ cli                     analysis · generation · onboarding · inspection
+  ├──────────────────────────────────────────────────────────────────────────
+4 │ commands  session  reports  diagnostics  plugins
+  ├──────────────────────────────────────────────────────────────────────────
+3 │ prompts  scanner  analysis  providers  routing  context  auth
+  ├──────────────────────────────────────────────────────────────────────────
+2 │ config                  loader · models · paths · secrets · session
+  ├──────────────────────────────────────────────────────────────────────────
+1 │ core  utils  events     logging · cache · runtime · fs · text · retry
+  ├──────────────────────────────────────────────────────────────────────────
+0 │ exceptions  models  capabilities
 ```
+
+**This is enforced, not described.** `tests/unit/test_architecture.py` reads the
+import graph from the source and fails on an upward edge. Exemptions are listed
+there with their reason, and a test fails when one becomes stale — an exemption
+nobody is watching is a hole.
+
+The rule applies to every import, deferred or not, because direction is a design
+property. The *cycle* check applies only to module-level imports, because those
+are the ones that can deadlock: two modules that reference each other from
+inside functions — a session runs commands, and `chat()` returns a session — are
+a legitimate mutual dependency.
+
+`events` sits at layer 1 rather than with the domain modules: it depends on
+nothing but logging. It carries events; it does not know what any of them mean.
 
 `exceptions` and `models` have no internal dependencies at all, which is what
 lets every other layer raise and return without risking a cycle.
@@ -204,7 +216,12 @@ server-supplied `Retry-After` always wins over the computed delay.
 | `providers.streaming` | Shared SSE transport for all three wire formats |
 | `commands.engine` | The one pipeline every command runs on |
 | `commands.streaming` | Streaming entry point over the same pipeline |
-| `reports` / `reports_ci` | Renderers for people and for pipelines |
+| `reports.terminal` | For a person, read once, right now |
+| `reports.documents` | JSON, Markdown, HTML — output that outlives the run |
+| `reports.ci` | SARIF, JUnit, GitHub — output a machine parses |
+| `reports.live` | Progress as it happens, on stderr |
+| `commands.parsing` | Model responses treated as untrusted input |
+| `cli.*` | Grouped by intent: analysis, generation, onboarding, inspection |
 | `plugins` | The single third-party extension point |
 | `cli` | Argument parsing and rendering only — no logic |
 

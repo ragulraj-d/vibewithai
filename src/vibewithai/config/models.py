@@ -163,9 +163,9 @@ class AuthSettings:
         """The validated routing policy.
 
         Returns:
-            The :class:`~vibewithai.providers.router.ProviderPolicy` member.
+            The :class:`~vibewithai.capabilities.ProviderPolicy` member.
         """
-        from vibewithai.providers.router import ProviderPolicy
+        from vibewithai.capabilities import ProviderPolicy
 
         return ProviderPolicy(str(self.policy).strip().lower())
 
@@ -177,7 +177,7 @@ class AuthSettings:
             )
         _require_positive("auth.cooldown", self.cooldown)
 
-        from vibewithai.providers.router import ProviderPolicy
+        from vibewithai.capabilities import ProviderPolicy
 
         try:
             ProviderPolicy(str(self.policy).strip().lower())

@@ -15,7 +15,7 @@ import respx
 
 import vibewithai
 from vibewithai.auth import get_auth_manager, reset_auth_manager
-from vibewithai.commands.engine import _report_rejects, _verify_location
+from vibewithai.commands.parsing import report_rejects, verify_location
 from vibewithai.config import Config
 from vibewithai.models import CommandResult, Finding, Severity, SourceLocation
 from vibewithai.providers import close_all_clients
@@ -47,69 +47,69 @@ def _finding(path: str = "src/app.py", line: int | None = 10) -> Finding:
 
 class TestLineVerification:
     def test_a_line_inside_the_file_survives(self):
-        checked = _verify_location(_finding(line=10), {"src/app.py": 40})
+        checked = verify_location(_finding(line=10), {"src/app.py": 40})
         assert checked.location.line == 10
 
     def test_the_last_line_is_valid(self):
-        checked = _verify_location(_finding(line=40), {"src/app.py": 40})
+        checked = verify_location(_finding(line=40), {"src/app.py": 40})
         assert checked.location.line == 40
 
     def test_an_impossible_line_is_dropped(self):
         # A finding pointing at line 4000 of a 40-line file sends the developer
         # somewhere that does not exist, and they stop trusting the rest.
-        checked = _verify_location(_finding(line=4000), {"src/app.py": 40})
+        checked = verify_location(_finding(line=4000), {"src/app.py": 40})
         assert checked.location.line is None
 
     def test_the_claim_itself_is_kept(self):
         # Only the unsupportable part goes; the text is usually still right.
-        checked = _verify_location(_finding(line=4000), {"src/app.py": 40})
+        checked = verify_location(_finding(line=4000), {"src/app.py": 40})
         assert checked.title == "Something"
         assert checked.location.path == "src/app.py"
 
     def test_a_dropped_line_is_recorded_in_the_tags(self):
-        checked = _verify_location(_finding(line=4000), {"src/app.py": 40})
+        checked = verify_location(_finding(line=4000), {"src/app.py": 40})
         assert "line-unverified" in checked.tags
 
     def test_an_unscanned_file_is_not_checked(self):
         # An unknown length is not a short one.
-        checked = _verify_location(_finding(path="other.py", line=9999), {"src/app.py": 40})
+        checked = verify_location(_finding(path="other.py", line=9999), {"src/app.py": 40})
         assert checked.location.line == 9999
 
     def test_a_finding_without_a_line_is_untouched(self):
         finding = _finding(line=None)
-        assert _verify_location(finding, {"src/app.py": 40}) is finding
+        assert verify_location(finding, {"src/app.py": 40}) is finding
 
     def test_a_finding_without_a_location_is_untouched(self):
         finding = Finding(title="t", detail="d", severity=Severity.LOW)
-        assert _verify_location(finding, {"src/app.py": 40}) is finding
+        assert verify_location(finding, {"src/app.py": 40}) is finding
 
 
 class TestRejectReporting:
     def test_nothing_is_recorded_when_nothing_was_rejected(self):
         result = CommandResult(command="review")
-        _report_rejects(result, 0, 5)
+        report_rejects(result, 0, 5)
         assert "response_rejected" not in result.metadata
         assert result.warnings == []
 
     def test_the_count_is_recorded(self):
         result = CommandResult(command="review")
-        _report_rejects(result, 2, 10)
+        report_rejects(result, 2, 10)
         assert result.metadata["response_rejected"] == 2
 
     def test_a_few_rejects_do_not_warn(self):
         # Two bad items out of ten is noise, not a story.
         result = CommandResult(command="review")
-        _report_rejects(result, 2, 10)
+        report_rejects(result, 2, 10)
         assert result.warnings == []
 
     def test_losing_most_of_a_response_warns(self):
         result = CommandResult(command="review")
-        _report_rejects(result, 6, 10)
+        report_rejects(result, 6, 10)
         assert any("6 of 10" in w for w in result.warnings)
 
     def test_losing_all_of_it_says_so_plainly(self):
         result = CommandResult(command="review")
-        _report_rejects(result, 4, 4)
+        report_rejects(result, 4, 4)
         assert any("every item" in w for w in result.warnings)
 
 
