@@ -49,10 +49,10 @@ dependencies = [
 
 [project.optional-dependencies]
 analysis = [
-  "bandit>=1.7",
-  "libcst>=1.4",
-  "radon>=6.0",
-  "ruff>=0.5",
+  "bandit>=1.9.4",
+  "libcst>=1.9.0",
+  "radon>=6.0.1",
+  "ruff>=0.16.0",
 ]
 dev = [
   "vibewithai[analysis]",
