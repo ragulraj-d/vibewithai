@@ -110,6 +110,15 @@ def root(
     level = LogLevel.ERROR if quiet else (LogLevel.DEBUG if verbose else LogLevel.WARNING)
     configure_logging(level=level, fmt=LogFormat.JSON if log_json else LogFormat.TEXT)
 
+    # Live progress renders on stderr, so it is safe for every output format:
+    # `--format json | jq` reads stdout, which this never touches. The sink
+    # disables itself when stderr is not a terminal, keeping CI logs clean.
+    if not quiet and not log_json:
+        from vibewithai.events import subscribe
+        from vibewithai.reports_live import RichProgressSink
+
+        subscribe(RichProgressSink())
+
     if ctx.invoked_subcommand is None:
         _welcome()
 

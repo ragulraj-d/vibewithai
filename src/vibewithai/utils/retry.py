@@ -208,6 +208,16 @@ def retry_call(
                     "error": type(exc).__name__,
                 },
             )
+            from vibewithai.events import EventKind, get_event_bus
+
+            get_event_bus().emit(
+                EventKind.RETRY,
+                label,
+                attempt=attempt,
+                of=active.attempts,
+                delay=round(delay, 3),
+                error=type(exc).__name__,
+            )
             sleep(delay)
 
     raise (

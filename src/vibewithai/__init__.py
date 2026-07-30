@@ -90,6 +90,7 @@ if TYPE_CHECKING:  # pragma: no cover - import-time cost avoided at runtime
         get_logger,
         runtime_info,
     )
+    from vibewithai.events import Event, EventKind, EventSink, subscribe
     from vibewithai.exceptions import (
         ConfigurationError,
         ConfirmationRequiredError,
@@ -119,6 +120,7 @@ if TYPE_CHECKING:  # pragma: no cover - import-time cost avoided at runtime
         detect_provider,
         register_provider,
     )
+    from vibewithai.routing import Scope
     from vibewithai.scanner import ProjectInfo, scan_project
 
 #: Maps each public name to the submodule that defines it. This is the single
@@ -185,6 +187,11 @@ _EXPORTS: Final[dict[str, str]] = {
     "register": "vibewithai.plugins",
     "AnalysisReport": "vibewithai.analysis",
     "Capabilities": "vibewithai.capabilities",
+    "Event": "vibewithai.events",
+    "EventKind": "vibewithai.events",
+    "EventSink": "vibewithai.events",
+    "Scope": "vibewithai.routing",
+    "subscribe": "vibewithai.events",
     "Capability": "vibewithai.capabilities",
     "ScopePolicy": "vibewithai.capabilities",
     "register_analyzer": "vibewithai.analysis",
@@ -215,6 +222,9 @@ __all__ = [
     "ConfigurationError",
     "ConfirmationRequiredError",
     "CredentialStore",
+    "Event",
+    "EventKind",
+    "EventSink",
     "Finding",
     "InvalidCredentialsError",
     "LogFormat",
@@ -226,6 +236,7 @@ __all__ = [
     "ProviderError",
     "ProviderSpec",
     "RateLimitError",
+    "Scope",
     "ScopePolicy",
     "Secret",
     "Severity",
@@ -270,6 +281,7 @@ __all__ = [
     "scan_project",
     "security",
     "set_active_config",
+    "subscribe",
     "test",
     "using_config",
 ]

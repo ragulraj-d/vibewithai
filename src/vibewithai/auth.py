@@ -571,13 +571,19 @@ class AuthManager:
             if isinstance(error, RateLimitError):
                 self._exhausted.add(name)
             remaining = [n for n in self._order if n != name and n not in self._exhausted]
+        replacement = remaining[0] if remaining else None
         _log.warning(
             "switching provider after failure",
-            extra={
-                "from": name,
-                "to": remaining[0] if remaining else None,
-                "reason": error.code,
-            },
+            extra={"from": name, "to": replacement, "reason": error.code},
+        )
+        from vibewithai.events import EventKind, get_event_bus
+
+        get_event_bus().emit(
+            EventKind.FALLBACK,
+            "",
+            from_provider=name,
+            to_provider=replacement,
+            reason=error.code,
         )
 
     def _promote(self, name: str) -> None:

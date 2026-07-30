@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Final
 from vibewithai.capabilities import ScopePolicy
 from vibewithai.core.cache import Cache, NullCache, cache_key
 from vibewithai.core.logging import get_logger, log_context
+from vibewithai.events import EventKind, get_event_bus
 from vibewithai.exceptions import ContextBuildError, VibeError
 from vibewithai.models import (
     CommandResult,
@@ -96,8 +97,13 @@ def execute_task(
         returned as an errored result rather than raised, so a caller can always
         inspect ``result.error`` instead of wrapping every call in ``try``.
     """
+    bus = get_event_bus()
     result = CommandResult(command=name)
-    with result_timer() as timer, log_context(command=name):
+    with (
+        result_timer() as timer,
+        log_context(command=name),
+        bus.span(EventKind.COMMAND_START, name),
+    ):
         try:
             result = _run(
                 name,
@@ -134,9 +140,7 @@ def _run(
     paths: Sequence[Path | str] | None,
 ) -> CommandResult:
     """Execute the pipeline. Errors propagate to :func:`execute_task`."""
-    from vibewithai.analysis import run_analysis
     from vibewithai.config import get_active_config
-    from vibewithai.scanner import scan_project
 
     spec = task_for(name)
     active = config or get_active_config()
@@ -144,28 +148,22 @@ def _run(
 
     # Decide what this request needs to see, before doing any of it. A general
     # question must not pay for a scan it will never use.
+    bus = get_event_bus()
     decision = _route(spec, question, target, active, diff=paths is not None)
     result.metadata["scope"] = decision.to_dict()
+    bus.emit(
+        EventKind.SCOPE_RESOLVED,
+        name,
+        scope=decision.scope.value,
+        confidence=decision.confidence,
+        reason=decision.reason,
+        tier=decision.tier,
+    )
 
     if decision.scope is Scope.GENERAL:
         return _run_general(spec, question, active, provider, result)
 
-    project = scan_project(config=active, paths=paths)
-    # Validate the target before doing any work. Silently widening the scope to
-    # the whole project would make a typo look like a successful run over the
-    # wrong thing, which is worse than a clear error.
-    if target is not None and project.module_for(target) is None:
-        raise ContextBuildError(
-            f"{target} is not part of the project at {active.project_root}.",
-            remediation=(
-                "Check the path is inside the project and not excluded by "
-                "`analysis.exclude`, or pass --project-root."
-            ),
-            context={"target": str(target), "root": str(active.project_root)},
-        )
-
-    cache = _build_cache(active)
-    report = run_analysis(project, active, cache=cache)
+    project, report, cache = _scan_and_analyse(name, active, target, paths)
 
     result.metrics.update(project.metrics())
     result.metrics.update(report.metrics())
@@ -181,17 +179,131 @@ def _run(
     if not caps.needs_ai or active.offline or not _ai_available():
         return _finish_locally(result, report, active, spec, offline=active.offline)
 
-    context = _build_context(project, active, target, report, question)
+    return _run_ai_phase(
+        spec,
+        result,
+        project=project,
+        report=report,
+        cache=cache,
+        config=active,
+        target=target,
+        question=question,
+        provider=provider,
+        extra_context=extra_context,
+        apply=apply,
+    )
+
+
+def _scan_and_analyse(
+    name: str,
+    config: Config,
+    target: Path | str | None,
+    paths: Sequence[Path | str] | None,
+) -> tuple[ProjectInfo, AnalysisReport, Cache]:
+    """Scan the project and run static analysis over it.
+
+    Args:
+        name: Command name, for event attribution.
+        config: Active configuration.
+        target: File the command was scoped to, validated here.
+        paths: Restrict the scan to these paths.
+
+    Returns:
+        The scanned project, its analysis report, and the cache both used.
+
+    Raises:
+        ContextBuildError: If ``target`` is not part of the project.
+    """
+    from vibewithai.analysis import run_analysis
+    from vibewithai.scanner import scan_project
+
+    bus = get_event_bus()
+    with bus.span(EventKind.SCAN_START, name) as scan:
+        project = scan_project(config=config, paths=paths)
+        scan.update(files=project.total_files, lines=project.total_lines)
+
+    # Validate the target before doing more work. Silently widening the scope to
+    # the whole project would make a typo look like a successful run over the
+    # wrong thing, which is worse than a clear error.
+    if target is not None and project.module_for(target) is None:
+        raise ContextBuildError(
+            f"{target} is not part of the project at {config.project_root}.",
+            remediation=(
+                "Check the path is inside the project and not excluded by "
+                "`analysis.exclude`, or pass --project-root."
+            ),
+            context={"target": str(target), "root": str(config.project_root)},
+        )
+
+    cache = _build_cache(config)
+    with bus.span(EventKind.ANALYSIS_START, name) as analysis:
+        report = run_analysis(project, config, cache=cache)
+        analysis.update(
+            findings=len(report.findings),
+            analyzed=report.files_analyzed,
+            cached=report.files_cached,
+        )
+    if report.files_cached:
+        bus.emit(EventKind.CACHE_HIT, name, layer="analysis", files=report.files_cached)
+    return project, report, cache
+
+
+def _run_ai_phase(
+    spec: TaskSpec,
+    result: CommandResult,
+    *,
+    project: ProjectInfo,
+    report: AnalysisReport,
+    cache: Cache,
+    config: Config,
+    target: Path | str | None,
+    question: str | None,
+    provider: str | None,
+    extra_context: str | None,
+    apply: bool,
+) -> CommandResult:
+    """Build the context, call the model, and merge the response.
+
+    Args:
+        spec: The task being run.
+        result: Result assembled so far, carrying static findings and metrics.
+        project: The scanned project.
+        report: Static-analysis output, handed to the model as known findings.
+        cache: Response cache.
+        config: Active configuration.
+        target: File the command was scoped to.
+        question: The developer's question.
+        provider: Force a specific provider.
+        extra_context: Extra text such as a stack trace or diff.
+        apply: Whether artifacts may be written.
+
+    Returns:
+        The completed result.
+    """
+    bus = get_event_bus()
+    name = spec.name
+
+    context = _build_context(project, config, target, report, question)
     if extra_context:
         context.add("Additional context", extra_context)
     result.metadata["context"] = context.to_dict()
+    bus.emit(
+        EventKind.CONTEXT_BUILT,
+        name,
+        tokens=context.token_estimate,
+        files=len(context.files_included),
+        truncated=context.truncated,
+    )
 
-    completion = _invoke(spec, context.render(), question, active, cache, provider)
+    completion = _invoke(spec, context.render(), question, config, cache, provider)
     result.provider = completion.provider
     result.model = completion.model
     result.usage = completion.usage
     result.cache_hit = completion.finish_reason == "cached"
-    result.estimated_cost = _estimate_cost(completion, active)
+    result.estimated_cost = _estimate_cost(completion, config)
+
+    if result.cache_hit:
+        bus.emit(EventKind.CACHE_HIT, name, layer="ai", provider=completion.provider)
 
     if context.truncated:
         result.add_warning(
@@ -213,9 +325,9 @@ def _run(
         result.metadata["unstructured"] = True
         return result
 
-    _apply_payload(result, payload, spec, target, active, apply=apply)
-    if caps.produces_verdict:
-        result.derive_status(blocking=active.analysis.blocking_severity)
+    _apply_payload(result, payload, spec, target, config, apply=apply)
+    if spec.capabilities.produces_verdict:
+        result.derive_status(blocking=config.analysis.blocking_severity)
         result.derive_score()
     elif result.status is not Status.ERROR:
         # Answering a question or generating a file succeeded if it ran. Scoring
@@ -489,7 +601,10 @@ def _invoke(
     system, user = spec.build(context, question)
     key = cache_key(spec.name, system, user, provider or "auto", namespace="ai")
 
+    bus = get_event_bus()
     cached = cache.get(key) if spec.capabilities.is_cacheable else None
+    if cached is None and spec.capabilities.is_cacheable:
+        bus.emit(EventKind.CACHE_MISS, spec.name, layer="ai")
     if isinstance(cached, dict) and "text" in cached:
         from vibewithai.models import TokenUsage
 
@@ -520,9 +635,16 @@ def _invoke(
             label=f"{spec.name}:{instance.name}",
         )
 
-    completion = (
-        call(manager.provider(provider)) if provider else manager.execute(call, label=spec.name)
-    )
+    bus = get_event_bus()
+    with bus.span(EventKind.AI_START, spec.name, provider=provider or "auto") as span:
+        completion = (
+            call(manager.provider(provider)) if provider else manager.execute(call, label=spec.name)
+        )
+        span.update(
+            provider=completion.provider,
+            model=completion.model,
+            tokens=completion.usage.total_tokens,
+        )
     if not spec.capabilities.is_cacheable:
         return completion
     cache.set(
