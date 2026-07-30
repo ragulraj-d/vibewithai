@@ -121,6 +121,9 @@ shadows a dedicated `vibewithai.toml`.
 | `VIBEWITHAI_FALLBACK` / `_MAX_FALLBACKS` | auth |
 | `VIBEWITHAI_PROBE_UNKNOWN_KEYS` / `_ALLOW_LOCAL` | auth |
 | `VIBEWITHAI_PREFERRED_ORDER` | comma-separated provider order |
+| `VIBEWITHAI_PROVIDER_POLICY` | `auto` / `fastest` / `cheapest` / `best_quality` / `local_only` |
+| `VIBEWITHAI_FAILURE_THRESHOLD` | failures before a provider is skipped |
+| `VIBEWITHAI_COOLDOWN` | seconds a failing provider stays out |
 | `VIBEWITHAI_ANALYZERS` / `_EXCLUDE` | comma-separated lists |
 | `VIBEWITHAI_MAX_FILE_SIZE` / `_MAX_FILES` / `_WORKERS` | analysis |
 | `VIBEWITHAI_BLOCKING_SEVERITY` | failure threshold |

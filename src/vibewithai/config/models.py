@@ -140,6 +140,11 @@ class AuthSettings:
             cloud credential is usable.
         preferred_order: Explicit provider preference. Providers not listed keep
             their registry priority, ranked after the listed ones.
+        policy: How to choose among providers — ``auto``, ``fastest``,
+            ``cheapest``, ``best_quality`` or ``local_only``.
+        failure_threshold: Consecutive failures before a provider is taken out
+            of rotation.
+        cooldown: Seconds a failing provider stays out before being retried.
     """
 
     verify_on_login: bool = True
@@ -149,9 +154,39 @@ class AuthSettings:
     probe_unknown_keys: bool = True
     allow_local: bool = True
     preferred_order: tuple[str, ...] = ()
+    policy: str = "auto"
+    failure_threshold: int = 3
+    cooldown: float = 60.0
+
+    @property
+    def provider_policy(self) -> Any:
+        """The validated routing policy.
+
+        Returns:
+            The :class:`~vibewithai.providers.router.ProviderPolicy` member.
+        """
+        from vibewithai.providers.router import ProviderPolicy
+
+        return ProviderPolicy(str(self.policy).strip().lower())
 
     def __post_init__(self) -> None:
-        """Validate timeouts and fallback bounds."""
+        """Validate timeouts, fallback bounds and the routing policy."""
+        if self.failure_threshold < 1:
+            raise InvalidConfigurationError(
+                "auth.failure_threshold", self.failure_threshold, "must be >= 1"
+            )
+        _require_positive("auth.cooldown", self.cooldown)
+
+        from vibewithai.providers.router import ProviderPolicy
+
+        try:
+            ProviderPolicy(str(self.policy).strip().lower())
+        except ValueError as exc:
+            options = ", ".join(p.value for p in ProviderPolicy)
+            raise InvalidConfigurationError(
+                "auth.policy", self.policy, f"must be one of: {options}"
+            ) from exc
+
         _require_positive("auth.verify_timeout", self.verify_timeout)
         if self.max_fallbacks < 0:
             raise InvalidConfigurationError(

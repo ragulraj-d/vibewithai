@@ -28,6 +28,7 @@ offline developer still gets a working SDK.
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -48,6 +49,7 @@ from vibewithai.providers.registry import (
     probe_order,
     spec,
 )
+from vibewithai.providers.router import ProviderRouter
 from vibewithai.providers.specs import specs_by_priority
 
 if TYPE_CHECKING:
@@ -165,7 +167,7 @@ class AuthManager:
         self._providers: dict[str, Provider] = {}
         self._order: list[str] = []
         self._active: str | None = None
-        self._exhausted: set[str] = set()
+        self._router: ProviderRouter | None = None
 
     # -- properties --------------------------------------------------------- #
 
@@ -177,6 +179,17 @@ class AuthManager:
 
             self._config = get_active_config()
         return self._config
+
+    @property
+    def router(self) -> ProviderRouter:
+        """The provider router, built from configuration on first access."""
+        if self._router is None:
+            self._router = ProviderRouter(
+                policy=self.config.auth.provider_policy,
+                failure_threshold=self.config.auth.failure_threshold,
+                cooldown=self.config.auth.cooldown,
+            )
+        return self._router
 
     @property
     def active(self) -> str | None:
@@ -521,6 +534,7 @@ class AuthManager:
             if provider is None:  # pragma: no cover - defensive
                 continue
             tried.append(name)
+            started = time.perf_counter()
             with log_context(provider=name, operation=label):
                 try:
                     value = operation(provider)
@@ -531,6 +545,7 @@ class AuthManager:
                     self._note_exhausted(name, exc)
                     continue
                 else:
+                    self.router.record_success(name, time.perf_counter() - started)
                     self._promote(name)
                     return value
 
@@ -543,16 +558,20 @@ class AuthManager:
         raise last_error
 
     def _fallback_order(self) -> list[str]:
-        """Return providers to try, active first, honouring the fallback limit."""
+        """Return providers to try, honouring policy, health and the limit.
+
+        The active provider leads unless its circuit is open — sending calls to
+        a provider that has just failed repeatedly spends latency to learn
+        nothing. Otherwise the configured policy decides.
+        """
         with self._lock:
             if not self.config.auth.fallback:
                 return [self._active] if self._active else []
-            ordered = [name for name in self._order if name not in self._exhausted]
-            if self._active in ordered:
-                ordered.remove(self._active)
-                ordered.insert(0, self._active)
-            elif self._active is not None:
-                ordered.insert(0, self._active)
+
+            ordered = self.router.order(self._order)
+            active = self._active
+            if active is not None and self.router.breaker(active).available:
+                ordered = [active] + [n for n in ordered if n != active]
             return ordered[: self.config.auth.max_fallbacks + 1]
 
     def _should_fall_back(self, error: VibeError) -> bool:
@@ -566,11 +585,15 @@ class AuthManager:
         return False
 
     def _note_exhausted(self, name: str, error: VibeError) -> None:
-        """Mark a provider unusable for the rest of the session and log the switch."""
+        """Record the failure and log which provider takes over.
+
+        The circuit breaker decides how long ``name`` stays out. A rate limit is
+        temporary, so treating it as permanent — as an earlier version did —
+        meant a long session never recovered its preferred provider.
+        """
+        self.router.record_failure(name, error.code)
         with self._lock:
-            if isinstance(error, RateLimitError):
-                self._exhausted.add(name)
-            remaining = [n for n in self._order if n != name and n not in self._exhausted]
+            remaining = [n for n in self._order if n != name and self.router.breaker(n).available]
         replacement = remaining[0] if remaining else None
         _log.warning(
             "switching provider after failure",
@@ -605,19 +628,22 @@ class AuthManager:
                     _log.debug("error closing provider", extra={"error": str(exc)})
             self._providers.clear()
             self._order.clear()
-            self._exhausted.clear()
             self._active = None
+        if self._router is not None:
+            self._router.reset()
         _log.info("logged out")
 
     def status(self) -> dict[str, Any]:
         """Return a credential-free snapshot of the authentication state."""
         with self._lock:
-            return {
+            snapshot: dict[str, Any] = {
                 "active": self._active,
                 "verified": list(self._order),
-                "exhausted": sorted(self._exhausted),
                 "authenticated": self._active is not None,
             }
+        snapshot["policy"] = self.router.policy.value
+        snapshot["providers"] = self.router.status()
+        return snapshot
 
 
 def _best_guess(api_key: str) -> str | None:

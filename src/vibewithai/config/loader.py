@@ -79,6 +79,9 @@ _ENV_MAP: Final[dict[str, str]] = {
     "PROBE_UNKNOWN_KEYS": "auth.probe_unknown_keys",
     "ALLOW_LOCAL": "auth.allow_local",
     "PREFERRED_ORDER": "auth.preferred_order",
+    "PROVIDER_POLICY": "auth.policy",
+    "FAILURE_THRESHOLD": "auth.failure_threshold",
+    "COOLDOWN": "auth.cooldown",
     "ANALYZERS": "analysis.analyzers",
     "EXCLUDE": "analysis.exclude",
     "MAX_FILE_SIZE": "analysis.max_file_size",
@@ -384,6 +387,11 @@ def _build_config(merged: Mapping[str, Any], sources: tuple[Path, ...]) -> Confi
             ),
             allow_local=_as_bool("auth.allow_local", auth_raw.get("allow_local", True)),
             preferred_order=_as_tuple("auth.preferred_order", auth_raw.get("preferred_order", ())),
+            policy=str(auth_raw.get("policy", "auto")),
+            failure_threshold=_as_int(
+                "auth.failure_threshold", auth_raw.get("failure_threshold", 3)
+            ),
+            cooldown=_as_float("auth.cooldown", auth_raw.get("cooldown", 60.0)),
         ),
         cache=CacheSettings(
             enabled=_as_bool("cache.enabled", cache_raw.get("enabled", True)),
