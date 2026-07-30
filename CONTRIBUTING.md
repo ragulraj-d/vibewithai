@@ -29,11 +29,15 @@ mypy                       # strict type checking
 bandit -c pyproject.toml -r src
 ```
 
-Or all at once:
+Or run exactly what CI runs, on the minimum supported Python:
 
 ```bash
-pre-commit run --all-files && pytest --cov
+./scripts/ci-local.sh
 ```
+
+CI uses **Python 3.11**, not whatever is on your machine. Passing on a newer
+interpreter proves nothing about 3.11, so the script builds a 3.11 environment
+(via `uv`) if you do not already have one.
 
 ## What we expect from a change
 

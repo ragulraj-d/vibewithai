@@ -77,11 +77,23 @@ include = ["src/vibewithai", "tests", "docs", "README.md", "LICENSE", "CHANGELOG
 [tool.black]
 line-length = 100
 target-version = ["py311"]
+# Black's defaults only exclude `.venv` and `venv` by name, so a contributor
+# whose environment is `.venv311` or `env-3.12` has it reformatted along with
+# their site-packages. Anything venv-shaped is excluded explicitly.
+extend-exclude = '''
+/(
+  \.?venv.*
+  | \.?env[0-9._-]*
+  | \.direnv
+)/
+'''
 
 [tool.ruff]
 line-length = 100
 target-version = "py311"
 src = ["src", "tests"]
+# Same reasoning as [tool.black].extend-exclude above.
+extend-exclude = [".venv*", "venv*", ".env*", "env[0-9]*", ".direnv"]
 
 [tool.ruff.lint]
 select = [

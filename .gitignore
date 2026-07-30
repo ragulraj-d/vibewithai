@@ -7,10 +7,12 @@ build/
 dist/
 *.so
 
-# Environments
-.venv/
-venv/
+# Environments — any venv-shaped directory, however it is named
+.venv*/
+venv*/
 env/
+env[0-9]*/
+.direnv/
 .python-version
 
 # Tooling caches
